@@ -96,14 +96,12 @@ func (a *app) scrobbleStarted() {
 // listened tells NetEase that the listener played t for played, if they
 // asked for their plays to count there: a NetEase song, signed in. As the
 // desktop client, the end of every song whose start was told; as the web
-// log, one heard to its end or for half a minute at least. It reports
-// whether the play is on its way to NetEase as one it keeps: only the
-// desktop client's are, the web log's being dropped within a day.
-func (a *app) listened(t netease.Track, played time.Duration, ended bool) (told bool) {
+// log, one heard to its end or for half a minute at least.
+func (a *app) listened(t netease.Track, played time.Duration, ended bool) {
 	started := a.scrobbleStart
 	a.scrobbleStart = netease.ScrobblePlay{}
 	if !a.scrobbling(&t) {
-		return false
+		return
 	}
 	seconds := int(played.Seconds())
 	if ended && t.Duration > 0 {
@@ -112,25 +110,19 @@ func (a *app) listened(t netease.Track, played time.Duration, ended bool) (told 
 	if scrobbleNCBL() {
 		if started.ID != t.ID {
 			// Its start went untold: turned on, or signed in, as it played.
-			return false
+			return
 		}
-		account := a.accountGen
 		scrobbleSend(func() {
 			if err := scrobbleEnd(started, seconds, ended); err != nil {
 				if !errors.Is(err, netease.ErrNotSignedIn) {
 					log.Printf("scrobble end %d: %v", t.ID, err)
 				}
-				a.post(func() {
-					if account == a.accountGen {
-						a.untold(t.ID)
-					}
-				})
 			}
 		})
-		return true
+		return
 	}
 	if !ended && played < scrobbleAfter {
-		return false
+		return
 	}
 	go func() {
 		// Whether NetEase counted it cannot be known here: it answers
@@ -139,5 +131,4 @@ func (a *app) listened(t netease.Track, played time.Duration, ended bool) (told 
 			log.Printf("scrobble %d: %v", t.ID, err)
 		}
 	}()
-	return false
 }

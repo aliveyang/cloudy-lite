@@ -75,7 +75,7 @@ func (a *app) npCalmness(c *ui.Context, root ui.Element, pointerIn bool) float32
 	if st.in {
 		wait = npCalmStill
 	}
-	calm := a.settings.NpCalm && !a.npBusy() && a.pl.Current() != nil && a.npPane != paneWall
+	calm := a.settings.NpCalm && !a.npBusy() && a.pl.Current() != nil
 	if calm {
 		if left := wait - now.Sub(st.moved); left > 0 {
 			calm = false

@@ -69,7 +69,6 @@ func (a *app) loginEnds() <-chan struct{} {
 func (a *app) signedIn(prof *netease.Profile) {
 	a.nextLogin()
 	a.privKnown = nil
-	a.resetPrivateMessages()
 	for _, e := range a.likeEdits {
 		if e.timer != nil {
 			e.timer.Stop()
@@ -78,7 +77,6 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.likeNext = time.Time{}
 	a.cancelRadioStart()
 	a.profile = prof
-	a.togetherSignedIn(prof)
 	a.mineSidebar = mineSidebar{}
 	a.loadMemberships(prof)
 	// Playback picks up where it was left, once the session that lets
@@ -114,7 +112,6 @@ func (a *app) signedIn(prof *netease.Profile) {
 }
 
 func (a *app) openLogin() {
-	a.closePrivateMessages()
 	a.login = loginState{open: true, gen: a.login.gen + 1}
 	gen := a.login.gen
 	go func() {
@@ -466,9 +463,6 @@ func (a *app) accountItems(c *ui.Context, open bool) {
 	if a.menuItem(c, iconUser, "我的主页", "").AutoFocus().Clicked() && open {
 		a.accountOpen = false
 		a.open(route{page: pageUser, id: a.profile.UserID})
-	}
-	if row := a.menuItem(c, iconComment, "私信", ""); row.Clicked() && open {
-		a.openPrivateMessages(nil)
 	}
 	if row := a.menuItem(c, iconSettings, "设置…", shortcut); row.Clicked() && open {
 		a.accountOpen = false

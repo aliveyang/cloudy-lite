@@ -36,7 +36,7 @@ func (a *app) npState(c *ui.Context) (open, settled bool) {
 func (a *app) nowPlayingLayer(c *ui.Context, open, settled bool) {
 	if !open && settled || a.pl.Current() == nil {
 		// Closed: nothing to paint or click.
-		a.queueAt, a.wallState.track, a.wallState.find = -1, 0, wallFind{}
+		a.queueAt = -1
 		return
 	}
 	ui.Box(c.Key("now-playing-layer")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
@@ -111,7 +111,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 	// An episode has what it is about and its captions in place of lyrics;
 	// a song, lyrics in place of those.
 	switch program := tr.ProgramID != 0; {
-	case program && (a.npPane == paneWall || a.npPane == paneWiki):
+	case program && a.npPane == paneWiki:
 		a.npPane = paneQueue
 	case program && a.npPane == paneLyrics:
 		a.npPane = paneProgram
@@ -126,8 +126,8 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 	if a.npPane != paneQueue {
 		a.queueAt = -1
 	}
-	if a.npPane != paneWall {
-		a.wallState.track, a.wallState.find = 0, wallFind{}
+	if a.npPane < paneLyrics || a.npPane > paneWiki {
+		a.npPane = paneLyrics
 	}
 	{
 		// The top strip drags the window; the chevron closes the view,
@@ -145,11 +145,6 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 			})
 		})
 		a.fullScreenButton(c, pointerIn)
-		if a.npPane == paneWall {
-			// The wall takes the whole view too, under the song playing.
-			a.wallPane(c, tr, art, accent, w, h, pointerIn)
-			return
-		}
 		if a.npPortraitView(w, h) {
 			// Tall, the cover and the controls go over the lyrics (#74).
 			tabs := npTabsRow(c, w)
@@ -449,16 +444,10 @@ func (a *app) npInfo(c *ui.Context, tr *netease.Track, titleSize float32) {
 	})
 }
 
-// npActions are the heart, the comments, in a room the two listening, and
-// 添加到歌单, by what plays.
+// npActions are the heart, the comments and 添加到歌单, by what plays.
 func (a *app) npActions(c *ui.Context, tr *netease.Track, size float32) {
 	a.likeCountButton(c.Key("like"), tr, size, white.Alpha(0.7))
 	a.commentCountButton(c.Key("comment-count"), tr, size, white.Alpha(0.7))
-	if a.inTogether() {
-		// In a room, the two: what opens it (the song menu's row
-		// does too).
-		a.togetherAvatars(c.Key("together"), size, white, ui.RGB(40, 36, 46))
-	}
 	a.npAddButton(c, tr, size, white.Alpha(0.7))
 }
 
@@ -534,7 +523,6 @@ const (
 	paneQueue
 	paneComments
 	paneProgram
-	paneWall
 	paneWiki
 )
 
@@ -553,7 +541,7 @@ func (a *app) npTabs() []npTab {
 	}
 	// The comments have no tab: they come out from the right, in their
 	// drawer, from the comments button (ui_comment_drawer.go).
-	tabs := []npTab{{paneLyrics, "歌词"}, {paneQueue, "待播清单"}, {paneWall, "选歌"}}
+	tabs := []npTab{{paneLyrics, "歌词"}, {paneQueue, "待播清单"}}
 	if wikiShown(a.pl.Current()) {
 		tabs = append(tabs, npTab{paneWiki, "百科"})
 	}

@@ -186,7 +186,7 @@ func TestDeckLiteKeepsTheStrip(t *testing.T) {
 		a := newTestApp()
 		accentHome(a)
 		a.profile = &netease.Profile{UserID: 1, Nickname: "听众"}
-		a.settings.DeckOff = []string{"fm", "radar", "week"}
+		a.settings.DeckOff = []string{"fm", "radar"}
 		a.style.songs = netease.StyleSongs{Songs: []netease.Track{{ID: 5, Name: "x"}}, Picked: netease.StyleCategory{ID: 1000}}
 		a.style.loaded = true
 		tt := ui.NewTester(a.view, 1500, 760)
@@ -222,7 +222,6 @@ func TestDeckTabsFitThePage(t *testing.T) {
 	a.profile = &netease.Profile{UserID: 1, Nickname: "听众"}
 	a.style.songs = netease.StyleSongs{Songs: []netease.Track{{ID: 5, Name: "x"}}, Picked: netease.StyleCategory{ID: 1000}}
 	a.style.loaded = true
-	withPlays(a, playAt(netease.Track{ID: 5, Name: "x", Duration: 200000}, time.Now().Add(-time.Minute), 200, ""))
 	tt := ui.NewTester(a.view, 1500, 760)
 	tt.Advance(time.Second)
 	tt.Move(5, 5)
@@ -236,12 +235,12 @@ func TestDeckTabsFitThePage(t *testing.T) {
 		t.Fatal("no bookmark that edits")
 	}
 	n := 0
-	for _, name := range []string{"每日推荐", "风格推荐", "私人 FM", "私人雷达", "听歌周报"} {
+	for _, name := range []string{"每日推荐", "风格推荐", "私人 FM", "私人雷达"} {
 		if _, ok := tt.Find("翻到" + name); ok {
 			n++
 		}
 	}
-	if n < 5 {
+	if n < 4 {
 		t.Fatalf("only %d pages on", n)
 	}
 	foot := first.Y - deckTabTop + dailyHeight

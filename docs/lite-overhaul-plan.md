@@ -60,7 +60,7 @@
 | `internal/app/ui_nowplaying.go`<br>`internal/app/lyric_sweep.go` | 播放页背景改为封面主色双色线性渐变（直接矢量绘制，无离屏 Canvas）；歌词改为纯按行高亮（当前行粗体/高对比度，其余行次要色），彻底删除 `lyric_sweep` shader 与 `p.AnimationFrame()` 全刷新率循环。 |
 | `internal/app/ui_player.go` | 固化停靠式纯色底栏（移除悬浮胶囊与玻璃逻辑）；彻底删除 `Smoke` 30 fps 彗星尾焰与音频电平读取；进度条仅在移动 >= 1 物理像素时触发单帧重绘；封面静态显示不旋转。 |
 | `internal/app/ui_float.go`<br>`internal/app/desk_scroll.go` | 保留桌面歌词窗口，删除 `desk_scroll.go` 中的扫光着色器与高频动画，改为按行瞬切/低频文本渲染；删除 Mini 窗创建与切换代码。 |
-| `internal/app/ui_cover.go`<br>`internal/app/ui_together_drops.go` | 移除封面 3D 倾斜与 `glareShader` 反光；移除一起听液颈融合路径动画（改为静态双圆点）。 |
+| `internal/app/ui_cover.go` | 移除封面 3D 倾斜与 `glareShader` 反光。 |
 | `internal/app/artwork.go`<br>`internal/app/cache_trim.go`<br>`internal/app/mem_release.go` | **深度内存与解码优化**：见第 4 节。 |
 | `internal/app/settings.go`<br>`internal/app/ui_settings.go` | 删除 `moveOldData()` / `copyFormerData()`；清理全部废弃字段与设置行（玻璃、外观预览、动效、背景图库、歌词模糊/发光/透视/舞台、省电、Mini、AI 字幕、自动更新）；设置页精简为纯核心听歌配置。 |
 | `internal/app/perf_test.go` 等 | 删除与已裁剪模块/动效绑定的旧测试；更新 `perf_test.go` 为 **Lite 零帧基线测试**（验证播放期歌词静态 0 fps、底栏无旋转 0 fps、页面/弹窗瞬切无残留 `FramePending`）。 |
@@ -125,7 +125,7 @@
 
 ### 阶段三：动效瞬切化与歌词/播放页零帧重构
 - 改造 `motion_kit.go` 与 `ui_expand.go`：移除所有弹簧、飞行、缩放、展开模糊、液态透镜、旋转唱片、交错入场；弹窗/页面/播放页全部瞬切，仅保留按钮/列表项纯色 hover/press 反馈。
-- 重构 `ui_nowplaying.go` 与 `lyric_sweep.go`：播放页背景改为封面主色双色线性渐变；歌词改为纯按行高亮（0 fps 空闲）；移除 `ui_together_drops.go` 液颈路径动画。
+- 重构 `ui_nowplaying.go` 与 `lyric_sweep.go`：播放页背景改为封面主色双色线性渐变；歌词改为纯按行高亮（0 fps 空闲）；一起听模块已在后续精简阶段整体移除。
 - 轻量化桌面歌词（`desk_scroll.go`）：移除扫光 shader，改为按行切换渲染；`desk_watch.go` 轮询放宽至 `500ms`。
 - **阶段验收**：使用 `cloudy-dev` 或实机运行，确认播放态 GPU 占用骤降、点击切页/开关播放页零延迟无残影。
 
@@ -159,6 +159,6 @@
 ## 6. 风险与注意事项
 
 1. **纯色平面下的层级可读性**：移除玻璃模糊与重阴影后，浮层（菜单/弹窗/设置页）与底层页面同色容易“粘连”。需在 `ui_pane.go` 中严格保证浮层背景色与页面背景色有明确明度差，并配以 1px `hairline` 边框（明暗双主题与 Now Playing `onDark` 场景均需逐一检查）。
-2. **`mygo` 框架依赖清理**：移除 `plugins/glass` 调用后，执行 `go mod tidy` 检查是否有可一并剔除的间接依赖（注：`purego` 仍被 `internal/ocr` 与 `internal/netease` 使用，不可强删）。
+2. **`mygo` 框架依赖清理**：移除 `plugins/glass` 调用后，执行 `go mod tidy` 检查是否有可一并剔除的间接依赖（注：`purego` 仍被 `internal/netease` 使用，不可强删；`internal/ocr` 已在后续精简阶段移除）。
 3. **`cloudy-dev` 自动化通道**：建议将 `automation_server.go` 的监听 socket 改为 `%TEMP%\cloudy-lite-automation.sock`（或在需要调试时通过环境变量指定），避免与同机运行的原版 Cloudy 冲突。
 4. **规范先行防回退**：虽然“阶段六”列在收尾做全面同步，但 `AGENTS.md` 与 `docs/ui.md` 中的动效/玻璃强制条款应在**阶段二启动前**就先解除或替换，避免开发与测试过程中规范与代码互相打架。

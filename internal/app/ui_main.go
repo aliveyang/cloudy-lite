@@ -90,7 +90,6 @@ func (a *app) view(c *ui.Context) {
 	})
 	a.dialogsUp = 0 // counted as they are built, for the keys after (seekKeys)
 	// Under the dialogs its songs' menus open.
-	a.songRecognitionDialog(c)
 	a.loginDialog(c)
 	a.playlistNameDialog(c)
 	a.stylePickerDialog(c)
@@ -99,7 +98,6 @@ func (a *app) view(c *ui.Context) {
 	a.downloadConfirmDialog(c)
 	a.cloudDeleteDialog(c)
 	a.settingsPanel(c)
-	a.privateMessagesPanel(c)
 	a.signOutDialog(c)
 	a.introDialog(c)
 	a.accentDialog(c)
@@ -109,7 +107,6 @@ func (a *app) view(c *ui.Context) {
 	a.fontPickerDialog(c)
 	a.effectsDialog(c)
 	a.lyricDownloadDialog(c)
-	a.togetherDialog(c)
 	a.menuOverlay(c)
 	a.downloadQueueDialog(c)
 	a.uploadQueueDialog(c)
@@ -117,7 +114,7 @@ func (a *app) view(c *ui.Context) {
 	// A retained Handle may stay focused after its input is omitted. Check
 	// this build, after the page and foreground panels have bound their inputs.
 	editing := false
-	for _, field := range []ui.Handle{a.searchBox, a.filterBox, a.dl.box, a.mineView.box, a.settingsView.searchBox, a.dm.searchBox, a.dm.composer, a.comments.draft.box, a.more.social.cs.draft.box, a.wallState.find.box} {
+	for _, field := range []ui.Handle{a.searchBox, a.filterBox, a.dl.box, a.mineView.box, a.settingsView.searchBox, a.comments.draft.box, a.more.social.cs.draft.box} {
 		if c.Focused(field) && c.Resolve(field).Valid() {
 			editing = true
 		}
@@ -156,10 +153,6 @@ func (a *app) shortcuts(c *ui.Context) {
 	// As the global key, for when those are off.
 	c.OnShortcut(ui.Cmd|ui.Alt, ui.KeyV, a.likeCurrent)
 	c.OnShortcut(ui.Cmd, ui.KeyF, func() {
-		if a.nowPlaying && a.npPane == paneWall && a.pl.Current() != nil {
-			a.openWallFind()
-			return
-		}
 		a.nowPlaying = false
 		a.searchBox.Focus(c)
 	})
@@ -173,9 +166,7 @@ func (a *app) shortcuts(c *ui.Context) {
 	}
 	if a.nowPlaying {
 		c.OnShortcut(0, ui.KeyEscape, func() {
-			if a.wallState.find.open {
-				a.closeWallFind()
-			} else if a.npFull {
+			if a.npFull {
 				a.setNpFull(false)
 			} else {
 				a.nowPlaying = false
@@ -194,8 +185,6 @@ func (a *app) shortcuts(c *ui.Context) {
 // closes Now Playing over it, though it is the page open.
 func (a *app) open(r route) {
 	a.nowPlaying = false
-	// A link in the dialog opens the page it covers.
-	a.closeSongRecognition()
 	if r == a.route {
 		return
 	}
@@ -270,11 +259,6 @@ func (a *app) load(r route) {
 		a.loadDownloads(false)
 	case pageRecent:
 		a.recent.sure = false
-	case pageWeek:
-		a.syncListening(false)
-		if a.week.tab == weekTabAll {
-			a.loadAllListening()
-		}
 	case pageHistoryDaily:
 		a.loadHistoryDays()
 	case pageCloud:
@@ -573,8 +557,6 @@ func (a *app) content(c *ui.Context, foreground float32) {
 			a.localPage(c)
 		case pageStyle:
 			a.stylePage(c)
-		case pageWeek:
-			a.weekPage(c)
 		case pageHistoryDaily:
 			a.historyPage(c)
 		}
@@ -602,7 +584,6 @@ func (a *app) loadHome() {
 	a.loadStyle()
 	a.radar.lists = nil
 	a.loadRadars()
-	a.syncListening(false)
 	a.filteredPlaylists = [len(playlistFilters)]*playlistBrowseData{}
 	signedIn := a.profile != nil
 	at := time.Now()

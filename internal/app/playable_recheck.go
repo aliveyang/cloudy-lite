@@ -91,9 +91,9 @@ func (a *app) privilegesCame(gen int, tracks []netease.Track, by map[int64]netea
 
 // knownPrivileges puts in tracks, in place, what NetEase last said may be
 // played of them, and asks it of those still looking unplayable: a list
-// kept without privileges, as the listening ledger keeps its songs, would
-// otherwise grey every VIP song for a member. Each song is asked once in a
-// while (recheckGap), so calling it every frame asks once.
+// kept without privileges would otherwise grey every VIP song for a
+// member. Each song is asked once in a while (recheckGap), so calling it
+// every frame asks once.
 func (a *app) knownPrivileges(tracks []netease.Track) {
 	if a.profile == nil {
 		return

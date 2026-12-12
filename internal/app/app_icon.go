@@ -289,7 +289,7 @@ func customIconFrom(path string) ([]byte, error) {
 	// The picture over the tile's square, then cut along its edge.
 	x0 := int(at.OffX + cloudmark.TileX*at.Scale)
 	art := image.NewNRGBA(image.Rect(0, 0, size, size))
-	xdraw.CatmullRom.Scale(art, image.Rect(x0, x0, x0+content, x0+content), src, sq, xdraw.Src, nil)
+	xdraw.BiLinear.Scale(art, image.Rect(x0, x0, x0+content, x0+content), src, sq, xdraw.Src, nil)
 	out := image.NewNRGBA(art.Bounds())
 	for i, cover := range tile.Pix {
 		c := color.NRGBA{art.Pix[i*4], art.Pix[i*4+1], art.Pix[i*4+2], art.Pix[i*4+3]}

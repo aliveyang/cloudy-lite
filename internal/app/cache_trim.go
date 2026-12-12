@@ -12,12 +12,12 @@ import (
 // playlist's songs, artist's catalog and search's results it opened, for
 // as long as it runs. Going back to one let go loads it again.
 const (
-	maxCachedPlaylists = 24
-	maxCachedArtists   = 12
-	maxCachedAlbums    = 16
-	maxCachedUsers     = 8
-	maxCachedPodcasts  = 12
-	maxCachedSearches  = 8
+	maxCachedPlaylists = 10
+	maxCachedArtists   = 6
+	maxCachedAlbums    = 8
+	maxCachedUsers     = 4
+	maxCachedPodcasts  = 6
+	maxCachedSearches  = 4
 	maxNavHistory      = 32
 	maxAutoTagCache    = 128
 )
@@ -66,12 +66,26 @@ func trimMap[K comparable, V any](m map[K]V, limit int, seen func(K) time.Time, 
 // those loading, the liked songs, the signed-in user's page and the
 // playlist being selected in.
 func (a *app) trimPageCaches() {
+	a.trimPageCachesTo(false)
+}
+
+// trimPageCachesHard drops all it can but the page showing, what loads and
+// the liked songs, as the window hides to the tray for a long while.
+func (a *app) trimPageCachesHard() {
+	a.trimPageCachesTo(true)
+}
+
+func (a *app) trimPageCachesTo(hard bool) {
+	limit := 0
+	if !hard {
+		limit = maxCachedPlaylists
+	}
 	seen := func(page pageKind) func(int64) time.Time {
 		return func(id int64) time.Time { return a.pageSeen[pageKey(page, id)] }
 	}
 	showing := func(page pageKind, id int64) bool { return a.route.page == page && a.route.id == id }
 	before := len(a.playlists)
-	trimMap(a.playlists, maxCachedPlaylists, seen(pagePlaylist), func(id int64, _ *netease.Playlist) bool {
+	trimMap(a.playlists, limit, seen(pagePlaylist), func(id int64, _ *netease.Playlist) bool {
 		return showing(pagePlaylist, id) || a.isLikedPlaylist(id) || a.loadingPl[id] || a.batch.on && a.batch.playlist == id
 	})
 	if len(a.playlists) != before {
@@ -86,20 +100,40 @@ func (a *app) trimPageCaches() {
 			}
 		}
 	}
-	trimMap(a.artists, maxCachedArtists, seen(pageArtist), func(id int64, d *artistData) bool {
+	limit = 0
+	if !hard {
+		limit = maxCachedArtists
+	}
+	trimMap(a.artists, limit, seen(pageArtist), func(id int64, d *artistData) bool {
 		return showing(pageArtist, id) || d != nil && (d.loading || d.latestLoading)
 	})
-	trimMap(a.albums, maxCachedAlbums, seen(pageAlbum), func(id int64, d *albumData) bool {
+	limit = 0
+	if !hard {
+		limit = maxCachedAlbums
+	}
+	trimMap(a.albums, limit, seen(pageAlbum), func(id int64, d *albumData) bool {
 		return showing(pageAlbum, id) || d != nil && d.loading
 	})
-	trimMap(a.users, maxCachedUsers, seen(pageUser), func(id int64, d *userData) bool {
-		return showing(pageUser, id) || a.profile != nil && a.profile.UserID == id || d != nil && (d.loading > 0 || d.subsLoading > 0)
+	limit = 0
+	if !hard {
+		limit = maxCachedUsers
+	}
+	trimMap(a.users, limit, seen(pageUser), func(id int64, d *userData) bool {
+		return showing(pageUser, id) || !hard && a.profile != nil && a.profile.UserID == id || d != nil && (d.loading > 0 || d.subsLoading > 0)
 	})
-	trimMap(a.podcasts, maxCachedPodcasts, seen(pagePodcast), func(id int64, d *podcastData) bool {
+	limit = 0
+	if !hard {
+		limit = maxCachedPodcasts
+	}
+	trimMap(a.podcasts, limit, seen(pagePodcast), func(id int64, d *podcastData) bool {
 		return showing(pagePodcast, id) || d != nil && (d.loading || d.page.loading)
 	})
-	trimMap(a.searches, maxCachedSearches, func(r route) time.Time { return a.pageSeen[r] }, func(r route, d *searchData) bool {
-		return r == a.route || r == a.searched || d != nil && d.page.loading
+	limit = 0
+	if !hard {
+		limit = maxCachedSearches
+	}
+	trimMap(a.searches, limit, func(r route) time.Time { return a.pageSeen[r] }, func(r route, d *searchData) bool {
+		return r == a.route || !hard && r == a.searched || d != nil && d.page.loading
 	})
 	// And what was seen of the pages let go.
 	for r := range a.pageSeen {

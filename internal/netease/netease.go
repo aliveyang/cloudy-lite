@@ -878,6 +878,27 @@ func Sized(pic string, n int) string {
 	return fmt.Sprintf("%s?param=%dy%d", pic, n, n)
 }
 
+// Resized asks for another size of a cover Sized already named: a local
+// cover's marker is replaced, and a NetEase cover's param is rewritten
+// rather than added again.
+func Resized(raw string, n int) string {
+	n = min(n, 400)
+	if path, size := LocalSize(raw); size > 0 {
+		return Sized(path, n)
+	}
+	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
+		return Sized(raw, n)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Query().Get("param") == "" {
+		return Sized(raw, n)
+	}
+	q := u.Query()
+	q.Set("param", fmt.Sprintf("%dy%d", n, n))
+	u.RawQuery = q.Encode()
+	return strings.Replace(u.String(), "http://", "https://", 1)
+}
+
 // localSizeMark parts a local cover's path from the size Sized asked for,
 // which no path holds.
 const localSizeMark = "\x00px="

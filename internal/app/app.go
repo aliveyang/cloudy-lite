@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/discord"
 	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
 )
@@ -32,7 +31,6 @@ const (
 	pageCloud
 	pageStyle // the day's songs in the styles picked
 	pageLocal // the listener's own music, in the folders they chose
-	pageWeek  // 本周听歌排行, the songs played most in the last seven days
 	// pageHistoryDaily shows the past daily recommendations NetEase keeps.
 	pageHistoryDaily
 )
@@ -58,12 +56,6 @@ type app struct {
 	// automation is the socket tools on this computer operate the app
 	// through, always (automation_server.go).
 	automation *automationServer
-
-	// presence shows on Discord what plays (presence.go), nil without.
-	presence *discord.Client
-
-	// together is the 一起听 room the listener is in, if any (together.go).
-	together togetherState
 
 	win  *mygo.Window
 	tray *mygo.Tray // the icon in the menu bar or notification area, while it shows
@@ -97,7 +89,7 @@ type app struct {
 	// song, and queueRechecked when the queue was (playable_recheck.go).
 	privAsked map[int64]time.Time
 	// privKnown is what NetEase last said may be played of songs, by ID,
-	// for lists kept without it (the listening ledger).
+	// for lists kept without it.
 	privKnown map[int64]netease.Privilege
 	// vip is the memberships of who is signed in, the highest first
 	// (vip_tags.go).
@@ -117,10 +109,9 @@ type app struct {
 	myAlbumsErr    string
 	myAlbumsBusy   bool
 	login          loginState
-	accountOpen    bool      // the dropdown of the account row shows
-	accountMenuH   float32   // the account menu's full height, as last laid out
-	accountShut    time.Time // when a press outside put the account menu away
-	dm             privateMessagesState
+	accountOpen    bool           // the dropdown of the account row shows
+	accountMenuH   float32        // the account menu's full height, as last laid out
+	accountShut    time.Time      // when a press outside put the account menu away
 	naming         nameDialog     // the name of a playlist asked for
 	deleting       deleteDialog   // whether to delete a playlist, asked
 	signingOut     bool           // whether to sign out, asked
@@ -196,9 +187,6 @@ type app struct {
 	suggestions  suggestState          // what the search field's query may be after
 	suggestShown suggestShown          // what the search field's popup showed last, as it goes
 
-	songRecognition recognitionView
-	recognized      recognizedSongs
-
 	nowPlaying bool
 	npFull     bool       // Now Playing taking the whole screen
 	fullHintAt time.Time  // when the bubble telling of F11 first showed in this run
@@ -206,7 +194,7 @@ type app struct {
 	sysOpaque  bool       // the desktop asks for opaque surfaces: Windows's transparency effects off
 	npOpen     bool       // Now Playing as it last showed: open or not
 	mem        memRelease // memory given back when the app is quiet (releaseSoon)
-	npPane     int        // paneLyrics, paneQueue, paneProgram, paneWall or paneWiki
+	npPane     int        // paneLyrics, paneQueue, paneProgram or paneWiki
 	// npComments is whether the comments are out, in their drawer at
 	// the right of Now Playing (ui_comment_drawer.go).
 	npComments   bool
@@ -285,7 +273,6 @@ type app struct {
 	sideColor             ui.Color             // what the sidebar shows, as it eases
 	playSpot              ui.Rect              // where the play button last built is
 	npArt                 *artwork             // the cover whose colors Now Playing shows
-	wallState             wallState            // the wall of the queue's covers, as it is dragged
 	quiet                 quietState           // the quiet parts of the song playing, for its hot comments
 	quitting              bool
 
@@ -313,8 +300,6 @@ type app struct {
 
 	style         styleState   // the day's songs in the styles picked
 	deck          deckState    // the home page's calendar of the daily and style cards
-	week          weekState    // what 听歌周报 shows: its tab, and the past week picked
-	listen        listenState  // 听歌账本: every play, by week (listen_log.go)
 	hist          historyDaily // the past daily recommendations NetEase keeps
 	deckDrawer    bool         // the settings' drawer of what the calendar holds is open
 	deckSort      deckSort     // a page dragged to a new place in that drawer
@@ -326,6 +311,8 @@ type app struct {
 	radar         radarState   // NetEase's radars on the home page
 	lyricDownload lyricDownloadState
 	progressAt    progressShown // what the taskbar button last showed of the song
+	progressTimer *time.Timer   // moves it while a song plays
+	progressGen   int           // drops a tick overtaken by another
 }
 
 // post runs fn on the main thread and redraws both windows. Without a
@@ -454,7 +441,7 @@ func Run() error {
 		a.useOwnLyrics()
 		a.useOwnCovers()
 		a.pl.Normalize = func() bool { return a.settings.Normalize }
-		a.pl.Crossfade = a.togetherCrossfade
+		a.pl.Crossfade = a.crossfade
 		a.pl.Cache = newSongCache(a.settings.CacheFolder, a.settings.CacheMB)
 		a.pl.Loud = openLoudness()
 		a.pl.Curves = openCurves()
@@ -462,28 +449,22 @@ func Run() error {
 		a.pl.LocalFile = a.localFileFor
 		a.noteDownloadsAtStart()
 		a.pl.Listened = func(t netease.Track, played time.Duration, ended bool) {
-			told := a.listened(t, played, ended)
-			a.keepListened(t, played, ended, told, time.Now())
+			a.listened(t, played, ended)
 			a.remember(t, played, ended)
-			if ended {
-				a.together.natural = true
-			}
 		}
 		a.pl.Leaving = a.noteSpot
 		a.pl.SongStopped = func() {
 			a.sleep.minutes = 0
 			a.toast = "定时结束，本首播完后已暂停"
 		}
-		a.startPresence()
 		a.pl.Changed = func() {
 			a.keepSession()
-			a.noteQueueSource()
 			a.followResume()
 			a.autoFollow()
 			a.syncThumbs()
-			a.syncPresence()
-			a.togetherNoteLocal()
 			a.scrobbleStarted()
+			a.wakeDeskWatch()
+			a.wakeQuiet()
 			// 暂停后的桌面歌词已停止定时刷新，恢复播放时需唤醒其他窗口。
 			a.redraw()
 		}
@@ -491,6 +472,10 @@ func Run() error {
 		a.pl.SetVolume(a.volume)
 		startHidden := a.startsHidden()
 		a.art.setHidden(startHidden)
+		if startHidden {
+			a.mem.trayHidden = true
+			a.hushQuiet()
+		}
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:         mygo.App.Name(),
 			Width:         1180,
@@ -525,31 +510,29 @@ func Run() error {
 		// does.
 		a.syncDock()
 		a.win.OnShow(func() {
+			a.mem.trayHidden = false
+			a.wakeQuiet()
 			a.art.setHidden(false)
 			a.syncDock()
 		})
 		a.win.OnHide(func() {
 			a.syncDock()
-			a.privateWindowPaused()
 			a.releaseHidden(true)
 		})
 		// Shown or switched to the morning after, it shows the new day's.
 		a.win.OnFocus(func() {
 			a.freshenPersonal()
-			a.syncListening(false)
 			a.recheckQueue(false)
-			a.privateWindowFocused(time.Now())
 		})
 		a.win.OnBlur(func() {
-			a.privateWindowBlur(time.Now())
 			a.releaseAfter(blurDelay, eventWorth)
 		})
 		a.win.OnMinimize(func() {
-			a.privateWindowPaused()
 			a.releaseHidden(false)
 		})
 		a.win.OnRestore(func() {
-			a.privateWindowRestored(time.Now())
+			a.mem.trayHidden = false
+			a.wakeQuiet()
 		})
 		a.listenForDrops()
 		a.watchQuiet()
@@ -583,24 +566,24 @@ func Run() error {
 				return
 			}
 			e.PreventDefault()
-			a.closePrivateMessages()
 			if !a.settings.CloseQuits && (runtime.GOOS == "darwin" || a.tray != nil) {
 				a.hideMain()
 			} else {
 				mygo.App.Quit()
 			}
 		})
+		// The player and window exist from here: start the taskbar clock
+		// once, then let player changes keep it going.
+		a.followProgress()
 	})
-	a.followProgress()
 	keep := func() {
 		a.settings.Volume = a.volume
 		a.settings.save()
 		a.saveSession()
 	}
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+		a.stopProgress()
 		a.stopAutomation()
-		a.closeSongRecognition()
-		a.closePrivateMessages()
 		// Out of full screen before the window's state is kept, or the
 		// next run opens in it.
 		a.setNpFull(false)
@@ -612,8 +595,6 @@ func Run() error {
 	// at every start (a viewer, 1.3.2).
 	mygo.App.OnQuit(func() {
 		if !a.quitting {
-			a.closeSongRecognition()
-			a.closePrivateMessages()
 			a.quitting = true
 			keep()
 		}

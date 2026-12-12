@@ -38,7 +38,7 @@ func TestDeckLookFrames(t *testing.T) {
 		a := newTestApp()
 		accentHome(a)
 		a.profile = &netease.Profile{UserID: 1, Nickname: "听众"}
-		a.settings.DeckOff = []string{"fm", "radar", "week"}
+		a.settings.DeckOff = []string{"fm", "radar"}
 		cover := func(url string, c [2]string) {
 			img := deckLookCover(ui.Hex(c[0]), ui.Hex(c[1]))
 			art := &artwork{bmp: ui.NewBitmap(img), tint: ui.Hex(c[0]), used: time.Now(), size: 1}

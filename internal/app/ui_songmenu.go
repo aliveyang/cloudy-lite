@@ -61,7 +61,7 @@ func (a *app) songActionsNext(tr *netease.Track, pid int64, withNext bool) [][]m
 		}}
 	}
 	groups := [][]menuAction{
-		append([]menuAction{a.togetherAction(song)}, next...),
+		next,
 		{
 			{label: "复制歌名", icon: iconCopy, do: func() { copyText(tr.Name) }},
 			{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(tr.Name + " - " + tr.ArtistNames()) }},
@@ -114,33 +114,15 @@ func (a *app) songActionsNext(tr *netease.Track, pid int64, withNext bool) [][]m
 	return groups
 }
 
-// nextActions is 下一首播放 for song, under 一起听 (the user, 2026-12-03),
-// or, for the song playing, 再听一遍: it plays once more as it ends, and a
-// second press takes that back. In a room, where both hear the same, it
-// does not play again for one of them.
+// nextActions is 下一首播放 for song, or, for the song playing, 再听一遍:
+// it plays once more as it ends, and a second press takes that back.
 func (a *app) nextActions(song netease.Track) []menuAction {
 	cur := a.pl.Current()
 	if cur == nil || cur.ID != song.ID || cur.LocalPath != song.LocalPath || cur.ProgramID != song.ProgramID {
 		return []menuAction{{label: "下一首播放", icon: iconNext, do: func() { a.playNext([]netease.Track{song}) }}}
 	}
-	if a.together.in {
-		return nil
-	}
 	on := a.pl.Again()
 	return []menuAction{{label: "再听一遍", icon: iconRepeat1, checked: on, do: a.toggleAgain}}
-}
-
-// togetherAction is 一起听 in the menu of song: it opens the panel, to
-// listen to song with a friend, or, in a room, to see it.
-func (a *app) togetherAction(song netease.Track) menuAction {
-	act := menuAction{label: "一起听…", icon: iconTogether, do: func() { a.openTogether(&song) }}
-	if t := &a.together; t.in {
-		act.label, act.note = "一起听", "等对方加入"
-		if t.room.Connected {
-			act.note = a.togetherPartnerName()
-		}
-	}
-	return act
 }
 
 // withCoverAction adds saving the cover, in a group of its own, to the

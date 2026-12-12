@@ -5,7 +5,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -220,7 +219,7 @@ func TestHomeCalendar(t *testing.T) {
 	accentHome(a)
 	a.profile = &netease.Profile{UserID: 1, Nickname: "听众"}
 	// The two pages alone; TestCalendarBookmarks has all of them.
-	a.settings.DeckOff = []string{"fm", "radar", "week"}
+	a.settings.DeckOff = []string{"fm", "radar"}
 	var songs []netease.Track
 	for i, name := range []string{"Best Part", "Location", "Japanese Denim", "第四首"} {
 		songs = append(songs, netease.Track{ID: int64(100 + i), Name: name, Duration: 200000, Artists: []netease.Artist{{Name: "歌手"}}, Album: netease.Album{PicURL: fmt.Sprintf("cover-%d", i+1)}})
@@ -315,7 +314,7 @@ func TestCardPicksToggle(t *testing.T) {
 	a.style.songs = netease.StyleSongs{Songs: songs, Picked: netease.StyleCategory{ID: 1000, Tags: []netease.StyleTag{{ID: 1, Name: "R&B"}}}}
 	a.style.loaded = true
 	a.daily = day
-	a.settings.DeckOff = []string{"fm", "radar", "week"}
+	a.settings.DeckOff = []string{"fm", "radar"}
 	tt := ui.NewTester(a.view, 1700, 1100)
 	tt.Advance(time.Second)
 	toggle := func(play, name string, id int64) {
@@ -358,199 +357,6 @@ func TestCardPicksToggle(t *testing.T) {
 	}
 }
 
-// The calendar holds the FM, 私人雷达 and 听歌周报 too, a bookmark each at
-// its right: a bookmark flips the pages before its own by, one after the
-// other, to its page; the bookmark under them opens what the calendar
-// holds, where a page goes out of it, and its bookmark with it.
-func TestCalendarBookmarks(t *testing.T) {
-	a := newTestApp()
-	accentHome(a)
-	a.profile = &netease.Profile{UserID: 1, Nickname: "听众"}
-	var songs []netease.Track
-	for i, name := range []string{"Best Part", "Location", "Japanese Denim"} {
-		songs = append(songs, netease.Track{ID: int64(100 + i), Name: name, Duration: 200000, Artists: []netease.Artist{{Name: "歌手"}}, Album: netease.Album{PicURL: fmt.Sprintf("cover-%d", i+1)}})
-	}
-	a.style.songs = netease.StyleSongs{Songs: songs, Picked: netease.StyleCategory{ID: 1000, Tags: []netease.StyleTag{{ID: 1, Name: "R&B"}}}}
-	a.style.loaded = true
-	var plays []listenEntry
-	now := time.Now()
-	for i, tr := range songs {
-		for k := range 9 - 3*i {
-			plays = append(plays, playAt(tr, now.Add(-time.Duration(10*i+k)*time.Second), 200, ""))
-		}
-	}
-	withPlays(a, plays...)
-	tt := ui.NewTester(a.view, 1700, 1100)
-	tt.Advance(time.Second)
-	dir := os.Getenv("NM_FRAMES")
-	shot := func(name string) {
-		if dir != "" {
-			f, _ := os.Create(filepath.Join(dir, name+".png"))
-			png.Encode(f, tt.Image())
-			f.Close()
-		}
-	}
-	shot("tabs-daily")
-	if got := a.deckPages(); !slices.Equal(got, []deckPage{deckDaily, deckStyle, deckRadar, deckFM, deckWeek}) {
-		t.Fatalf("pages %v", got)
-	}
-	if err := tt.Click("翻到听歌周报"); err != nil {
-		t.Fatal(err)
-	}
-	flips := 0
-	was := deckDaily
-	for range 120 {
-		tt.Advance(16 * time.Millisecond)
-		if a.deck.front != was {
-			flips++
-			was = a.deck.front
-		}
-	}
-	shot("tabs-week")
-	if a.deck.front != deckWeek || a.deck.targeting || flips != 1 {
-		t.Fatalf("front %v, targeting %v, flips %d", a.deck.front, a.deck.targeting, flips)
-	}
-	if !tt.HasText("听了 3 首 · 最常听 歌手") || !tt.HasText("Japanese Denim") {
-		t.Fatal("want the week's page")
-	}
-	if err := tt.Click("播放 Location"); err != nil {
-		t.Fatal(err)
-	}
-	if cur := a.pl.Current(); cur == nil || cur.ID != 101 {
-		t.Fatalf("playing %v", cur)
-	}
-
-	// Back round to the daily card, on through the pages after.
-	if err := tt.Click("翻到每日推荐"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(2 * time.Second)
-	if a.deck.front != deckDaily {
-		t.Fatalf("front %v", a.deck.front)
-	}
-
-	if err := tt.Click("编辑台历"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	shot("tabs-edit")
-	if err := tt.Click("删除 私人 FM"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	if !slices.Contains(a.settings.DeckOff, "fm") || slices.Contains(a.deckPages(), deckFM) {
-		t.Fatalf("off %v", a.settings.DeckOff)
-	}
-	if _, ok := tt.Find("翻到私人 FM"); ok {
-		t.Fatal("its bookmark stayed")
-	}
-	shot("tabs-edit-removed")
-	// Dragged a row down, past the next page kept, the one taken out not
-	// counting.
-	r, ok := tt.Find("拖动排序 每日推荐")
-	if !ok {
-		t.Fatal("no row to drag")
-	}
-	x, y := r.X+16, r.Y+r.H/2
-	tt.Press(x, y)
-	for i := 1; i <= 8; i++ {
-		tt.Move(x, y+float32(i)*7)
-		tt.Advance(16 * time.Millisecond)
-	}
-	shot("deck-drag")
-	tt.Release(x, y+56)
-	tt.Advance(time.Second)
-	if got := a.deckKept(); !slices.Equal(got, []deckPage{deckStyle, deckDaily, deckRadar, deckWeek}) {
-		t.Fatalf("kept %v", got)
-	}
-	// Added back, after the rest.
-	if err := tt.Click("添加 私人 FM"); err != nil {
-		t.Fatal(err)
-	}
-	if got := a.deckKept(); !slices.Equal(got, []deckPage{deckStyle, deckDaily, deckRadar, deckWeek, deckFM}) {
-		t.Fatalf("kept %v", got)
-	}
-
-	// The settings name what it holds; their drawer changes it too.
-	a.deck.editing = false
-	a.openSettings()
-	a.settingsView.query = "台历"
-	tt.Frame()
-	tt.Advance(time.Second)
-	if !tt.HasText("5 页：风格 · 日推 · 雷达 · 周报 · FM") || tt.HasText("最近 7 天听得最多的歌") {
-		t.Fatal("want the summary alone")
-	}
-	if err := tt.Click("管理台历内容"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	shot("deck-settings")
-	if err := tt.Click("删除 听歌周报"); err != nil {
-		t.Fatal(err)
-	}
-	if a.settings.deckOn(deckWeek) {
-		t.Fatal("the drawer did not take it out")
-	}
-}
-
-// The FM's page switches its modes as the FM's own page does; 听歌周报
-// opens 本周听歌排行; the week's plays count by day and by device.
-func TestCalendarFMAndWeek(t *testing.T) {
-	a := newTestApp()
-	accentHome(a)
-	a.profile = &netease.Profile{UserID: 1, Nickname: "听众"}
-	var plays []listenEntry
-	now := time.Now()
-	for i, name := range []string{"FIRESTARTER", "Come Around Me", "Forever", "第四首"} {
-		tr := netease.Track{ID: int64(300 + i), Name: name, Duration: 180000, Artists: []netease.Artist{{Name: fmt.Sprint("歌手", i%2)}}, Album: netease.Album{PicURL: fmt.Sprintf("cover-%d", i)}}
-		// The first and third on a phone, the others here.
-		dev := ""
-		if i%2 == 0 {
-			dev = "android"
-		}
-		for k := range 5 - i {
-			plays = append(plays, playAt(tr, now.Add(-time.Duration(10*i+k)*time.Second), 180, dev))
-		}
-	}
-	withPlays(a, plays...)
-	a.deck = deckState{front: deckFM, chosen: true}
-	tt := ui.NewTester(a.view, 1700, 1100)
-	tt.Advance(time.Second)
-	dir := os.Getenv("NM_FRAMES")
-	shot := func(name string) {
-		if dir != "" {
-			f, _ := os.Create(filepath.Join(dir, name+".png"))
-			png.Encode(f, tt.Image())
-			f.Close()
-		}
-	}
-	shot("deck-fm")
-	if err := tt.Click("私人 FM 熟悉"); err != nil {
-		t.Fatal(err)
-	}
-	if a.fmMode != 1 {
-		t.Fatalf("mode %d", a.fmMode)
-	}
-	if err := tt.Click("翻到听歌周报"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(2 * time.Second)
-	shot("deck-week")
-	// 4 songs: (5+4+3+2) plays of 3 minutes, 8 of them on a phone.
-	if !tt.HasText("42 分钟") || !tt.HasText("手机 57% · 电脑 43%") || !tt.HasText("每天听了多久") {
-		t.Fatal("want the week's length, devices and days")
-	}
-	if err := tt.Click("听歌周报"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	shot("week-page")
-	if a.route.page != pageWeek || !tt.HasText("本周听歌") || !tt.HasText("5 次 · 15 分钟") {
-		t.Fatalf("page %v", a.route.page)
-	}
-
-}
-
 // With NM_FRAMES set, saves each page of the calendar in a narrow window,
 // where a small cover stands at its right in place of what wider pages
 // show there.
@@ -565,7 +371,6 @@ func TestCalendarNarrowFrames(t *testing.T) {
 	songs := []netease.Track{{ID: 100, Name: "Best Part", Duration: 200000, Album: netease.Album{PicURL: "cover-1"}}}
 	a.style.songs = netease.StyleSongs{Songs: songs, Picked: netease.StyleCategory{ID: 1000, Tags: []netease.StyleTag{{ID: 1, Name: "R&B"}}}}
 	a.style.loaded = true
-	withPlays(a, playAt(songs[0], time.Now(), 200, ""))
 	for _, pg := range deckAll {
 		a.deck = deckState{front: pg, chosen: true}
 		tt := ui.NewTester(a.view, 1000, 700)

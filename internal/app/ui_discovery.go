@@ -48,7 +48,6 @@ func (a *app) playlistFilterMenu(c *ui.Context) {
 				return
 			}
 			pill := ui.Rect{X: r.X + x, Y: r.Y + (r.H-height)/2, W: width, H: height}
-			painter.Shadow(pill, height/2, 0, 2, 6, -2, p.cardShade)
 			painter.Fill(pill, tint, height/2)
 		})
 		row.Children(func() {

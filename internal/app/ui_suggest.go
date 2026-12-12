@@ -130,7 +130,6 @@ func (a *app) searchField(c *ui.Context) {
 				a.query = ""
 			})
 		}
-		a.songRecognitionButton(c, field)
 		s := &a.suggestions
 		if in.Focused() && cb.Open() && q != "" {
 			a.suggest(q)

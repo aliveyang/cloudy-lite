@@ -201,24 +201,19 @@ func (a *app) coverFillBox(c *ui.Context, key any, url string, px, fallbackPx in
 // coverPlayButton plays a playlist or a podcast from its card, without
 // opening it.
 func (a *app) coverPlayButton(c *ui.Context, shown bool, play func()) {
-	b := a.coverPlay(c.Key("play"), shown, 38, "播放", false).Absolute().Bottom(10).Right(10)
+	b := a.coverPlay(c.Key("play"), shown, 38, "播放").Absolute().Bottom(10).Right(10)
 	if b.Clicked() {
 		play()
 	}
 }
 
-// coverPlayControl reveals the private message play button on keyboard focus.
-func (a *app) coverPlayControl(c *ui.Context, shown bool, size float32, label string) ui.Element {
-	return a.coverPlay(c, shown, size, label, true)
-}
-
-func (a *app) coverPlay(c *ui.Context, shown bool, size float32, label string, revealOnFocus bool) ui.Element {
+func (a *app) coverPlay(c *ui.Context, shown bool, size float32, label string) ui.Element {
 	scale := size / 38
 	b := ui.ButtonBase(c).Size(size, size).Radius(999).Center().
 		TextColor(ui.RGB(255, 255, 255)).Label(label).FocusRing(false).
 		Border(1, ui.RGB(255, 255, 255).Alpha(0.18))
 	b.Background(a.pal.accent)
-	if !shown && !b.Hovered() && !(revealOnFocus && b.FocusVisible()) {
+	if !shown && !b.Hovered() {
 		b.Opacity(0)
 	}
 	b.Children(func() { ui.Icon(c, iconPlay).Size(15*scale, 15*scale).Margin(0, 0, 0, 2*scale) })

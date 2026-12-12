@@ -28,7 +28,6 @@ const (
 	deckStyle
 	deckFM
 	deckRadar
-	deckWeek
 )
 
 // deckState is which page of the calendar is in front, and what a click
@@ -187,8 +186,6 @@ func (a *app) homeDeck(c *ui.Context, now time.Time) {
 			a.fmSheet(c, back)
 		case deckRadar:
 			a.radarSheet(c, back)
-		case deckWeek:
-			a.weekSheet(c, back)
 		}
 	}
 	deck := ui.Box(c.Key("deck")).Height(tall)

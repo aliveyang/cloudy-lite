@@ -5,10 +5,15 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // Sampling a translucent cover must give the same colors with or without
@@ -38,6 +43,42 @@ func TestLocalThumbnailSize(t *testing.T) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(thumbnail(data.Bytes(), 105)))
 	if err != nil || cfg.Width != 75 || cfg.Height != 105 {
 		t.Fatalf("resized cover: %+v, %v", cfg, err)
+	}
+}
+
+// Tint uses the cover bytes already fetched when the small copy is not
+// cached, rather than making another network request.
+func TestCoverTintNeverFetchesSmallCover(t *testing.T) {
+	var full bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
+			img.Set(x, y, color.NRGBA{R: 200, G: 40, B: 40, A: 255})
+		}
+	}
+	if err := jpeg.Encode(&full, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	var hits atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Write(full.Bytes())
+	}))
+	defer srv.Close()
+	old := http.DefaultTransport
+	http.DefaultTransport = srv.Client().Transport
+	defer func() { http.DefaultTransport = old }()
+
+	for _, param := range []string{"400y400", "96y96"} {
+		before := hits.Load()
+		tint := coverTint(nil, srv.URL+"/cover.jpg?param="+param, full.Bytes())
+		if n := hits.Load() - before; n != 0 {
+			t.Errorf("%s: fetched the small cover %d times", param, n)
+		}
+		if tint == (ui.Color{}) {
+			t.Errorf("%s: no tint from the full cover", param)
+		}
 	}
 }
 

@@ -403,6 +403,7 @@ func (a *app) deskToggle(c *ui.Context, key, label, note string, on *bool, fit b
 	if b.Clicked() {
 		*on = !*on
 		a.deskMoreSet(fit)
+		a.wakeDeskWatch()
 	}
 }
 

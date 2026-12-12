@@ -511,10 +511,6 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 		tools = 4*toolButton + 3*toolGap // translation, the queue, the speaker, the details
 		songMin = 48 + 12 + 96 + 2*(countSlot(16, false)+4)
 	}
-	if a.inTogether() {
-		// The two of the room, before the tools (togetherAvatars).
-		tools += togetherAvatarsWidth(toolIcon+2) + toolGap
-	}
 	// Sides of one width keep the controls centered when that leaves the
 	// middle a long progress; short of it, the sides keep only what they
 	// need and the middle takes the rest, off center but longest.
@@ -613,10 +609,6 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 
 		// The floating windows, the volume, and the song's details.
 		ui.Row(c.Key("bar-tools")).Grow(sideGrow).Basis(0).MinWidth(tools).Justify(ui.End).AlignItems(ui.Center).Gap(toolGap).Opacity(foreground).Children(func() {
-			if a.inTogether() {
-				// In a room, the two, first: what opens it.
-				a.togetherAvatars(c.Key("together"), toolIcon+2, p.text, p.bg)
-			}
 			desk := muted
 			if a.settings.DeskLyrics {
 				desk = p.accent

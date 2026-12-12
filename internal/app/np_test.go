@@ -127,7 +127,7 @@ func TestCmdNumberChoosesTab(t *testing.T) {
 		keys  []int // from 1, 0 for the last tab
 		panes []int
 	}{
-		{netease.Track{ID: 1, Name: "宝船", Duration: 200000}, []int{3, 2, 1}, []int{paneWall, paneQueue, paneLyrics}},
+		{netease.Track{ID: 1, Name: "宝船", Duration: 200000}, []int{2, 1}, []int{paneQueue, paneLyrics}},
 		{netease.Track{ID: 2, Name: "节目", ProgramID: 9, Duration: 200000}, []int{0, 1}, []int{paneQueue, paneProgram}},
 	} {
 		a := newTestApp()
@@ -151,9 +151,8 @@ func TestCmdNumberChoosesTab(t *testing.T) {
 }
 
 // Now Playing's tabs stay where they are going from one pane to another,
-// and as the comments' count changes: the lyrics, the queue and the
-// comments had them over the pane, and the stage and the wall at the top
-// on the right, where a longer count pushed the others along.
+// and as the comments' count changes: a longer count used to push the
+// other controls along.
 func TestNowPlayingTabsStayPut(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
@@ -171,7 +170,7 @@ func TestNowPlayingTabsStayPut(t *testing.T) {
 	if !ok {
 		t.Fatal("no 歌词 tab")
 	}
-	for _, tab := range []string{"待播清单", "选歌", "歌词"} {
+	for _, tab := range []string{"待播清单", "歌词"} {
 		tt.Click(tab)
 		settle()
 		if a.npPane == paneLyrics && tab != "歌词" {

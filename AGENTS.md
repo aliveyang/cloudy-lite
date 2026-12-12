@@ -2,6 +2,10 @@
 
 Cloudy Lite is a stripped-down, ultra-lightweight fork of Cloudy (`nya-owo/cloudy` / `egoist/mygo-cloudmusic`), built with Go and MyGo for **Windows low-end machines** (legacy iGPUs such as Intel HD 4000–UHD 620, 4–8 GB RAM). Every design and code change serves one priority: minimal GPU/CPU/memory footprint and instant, stutter-free responsiveness.
 
+## Shell on Windows (Hard Rule)
+
+This repository is worked on from Windows. Every shell command must run in **PowerShell** (`pwsh` / `powershell`), and every `exec_command` call must explicitly set its shell to PowerShell, including simple file reads. Before sending a command, check that the tool call's `shell` field is `powershell`; never pass `bash`, `sh`, Git Bash, WSL, or another POSIX shell. The login shell is not a reliable substitute, and bash sessions started here can hang without returning output. If a command returns no output or hangs, stop it and re-run the same command under PowerShell rather than switching shells. Use PowerShell cmdlets and syntax for paths, environment variables, loops, and file operations; do not pass PowerShell-produced paths to another shell for deletion or moving.
+
 ## Lite Guardrails (Hard Rules)
 
 Never violate these rules or re-introduce upstream visual bloat:
@@ -31,7 +35,7 @@ Never violate these rules or re-introduce upstream visual bloat:
   - Windows integration: `tray.go`, `thumbbar.go`, `taskbar_progress.go`, `keys.go`, `ui_shortcuts.go`, `menu.go`.
   - Account: `login.go`, `ui_account.go` (`signedIn` resets personal state; `accountGen` drops stale replies).
 
-**Intentionally removed from Cloudy Lite** (do not re-add): liquid/frosted glass shaders (`ui_barglass`, `glass_preview`), dynamic Now Playing backdrops (`backdrop*`), stage lyrics & glow (`ui_stage*`, `ui_light`), theme reveal & burn shaders (`theme_reveal`, `page_gallery_burn`, `page_image`/`page_gallery`), Mini window (`ui_mini`), playlist drag-sort (`ui_song_drag`, `ui_order_mode`), audio analysis & FFT (`ui_analysis`, `player/analysis`), local AI captions & automix/stems (`internal/speech`, `internal/automix`, `internal/onnx`), macOS notch (`notch*`), power-saver toggle (`power_saver`), and upstream auto-updater (`updates*`, `channel`, `whats_new`).
+**Intentionally removed from Cloudy Lite** (do not re-add): liquid/frosted glass shaders (`ui_barglass`, `glass_preview`), dynamic Now Playing backdrops (`backdrop*`), stage lyrics & glow (`ui_stage*`, `ui_light`), theme reveal & burn shaders (`theme_reveal`, `page_gallery_burn`, `page_image`/`page_gallery`), Mini window (`ui_mini`), playlist drag-sort (`ui_song_drag`, `ui_order_mode`), audio analysis & FFT (`ui_analysis`, `player/analysis`), local AI captions & automix/stems (`internal/speech`, `internal/automix`, `internal/onnx`), macOS notch (`notch*`), power-saver toggle (`power_saver`), private messages & animated stickers (`private_*`, `ui_private_*`), Discord RPC (`internal/discord`, `presence*`), song recognition (`internal/recognition`, `ui_recognition*`), listen together (`internal/together`, `*together*`), weekly listening report and cover wall (`ui_week`, `listen_log`, `listen_report`, `listen_netease`, `ui_wall*`), OCR (`internal/ocr`), and upstream auto-updater (`updates*`, `channel`, `whats_new`).
 
 ### Threads
 

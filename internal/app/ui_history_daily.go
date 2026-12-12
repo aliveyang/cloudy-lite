@@ -228,3 +228,8 @@ func dayWord(day string) string {
 	}
 	return fmt.Sprintf("%d/%d %s", int(t.Month()), t.Day(), weekdayShort(t))
 }
+
+// weekdayShort is a day's weekday, one character.
+func weekdayShort(t time.Time) string {
+	return [...]string{"日", "一", "二", "三", "四", "五", "六"}[t.Weekday()]
+}

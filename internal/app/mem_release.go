@@ -44,11 +44,15 @@ const (
 
 // memRelease is when memory last went back, and the release on its way.
 type memRelease struct {
-	t       *time.Timer
-	pending bool
-	worth   uint64 // the least memory the release on its way needs to get back; 0, any
-	last    time.Time
-	count   int // how many times memory went back, for the mem scene
+	t          *time.Timer
+	pending    bool
+	worth      uint64 // the least memory the release on its way needs to get back; 0, any
+	last       time.Time
+	count      int         // how many times memory went back, for the mem scene
+	quiet      *time.Timer // the next look for memory piled up
+	quietGen   int         // drops a quiet tick overtaken by another
+	hushed     bool        // hidden to the tray: no look until shown
+	trayHidden bool
 }
 
 // releaseSoon gives back the memory of a view just gone, once
@@ -102,13 +106,61 @@ func (a *app) quietCheck() {
 }
 
 // watchQuiet has quietCheck look every quietEvery for as long as the app
-// runs.
+// is shown, and not while it sits hidden in the tray.
 func (a *app) watchQuiet() {
-	go func() {
-		for range time.Tick(quietEvery) {
-			mygo.RunOnMain(a.quietCheck)
-		}
-	}()
+	a.scheduleQuiet()
+}
+
+// scheduleQuiet has the next quietCheck run after quietEvery, unless one
+// is already due or the app is hushed.
+func (a *app) scheduleQuiet() {
+	if a.mem.quiet != nil || a.mem.hushed {
+		return
+	}
+	a.mem.quietGen++
+	gen := a.mem.quietGen
+	a.mem.quiet = time.AfterFunc(quietEvery, func() {
+		mygo.RunOnMain(func() {
+			if gen != a.mem.quietGen {
+				return
+			}
+			a.quietTick()
+		})
+	})
+}
+
+// quietTick is a look for memory piled up, then the next one.
+func (a *app) quietTick() {
+	a.mem.quiet = nil
+	if a.mem.hushed {
+		return
+	}
+	a.quietCheck()
+	if a.mem.trayHidden {
+		a.hushQuiet()
+		return
+	}
+	a.scheduleQuiet()
+}
+
+// hushQuiet stops the quiet looks, as the app hides to the tray.
+func (a *app) hushQuiet() {
+	a.mem.hushed = true
+	a.mem.quietGen++
+	if a.mem.quiet != nil {
+		a.mem.quiet.Stop()
+		a.mem.quiet = nil
+	}
+}
+
+// wakeQuiet lets the quiet looks run again, as the app is shown or what
+// plays changes.
+func (a *app) wakeQuiet() {
+	if a.mem.trayHidden {
+		return
+	}
+	a.mem.hushed = false
+	a.scheduleQuiet()
 }
 
 // releaseHidden lets go of what a hidden window has no use for, then gives
@@ -117,8 +169,18 @@ func (a *app) watchQuiet() {
 func (a *app) releaseHidden(tray bool) {
 	if tray {
 		a.art.setHidden(true)
+		a.mem.trayHidden = true
+		a.hushQuiet()
+		a.trimPageCachesHard()
+		a.art.sweepGone()
+		for i := range a.filteredPlaylists {
+			if i != a.playlistFilter {
+				a.filteredPlaylists[i] = nil
+			}
+		}
+	} else {
+		a.trimPageCaches()
 	}
-	a.trimPageCaches()
 	a.trimAutoCache()
 	a.releaseAfter(hiddenDelay, 0)
 }

@@ -24,7 +24,6 @@ import (
 // only when the current cover asked for it.
 type artwork struct {
 	bmp     *ui.Bitmap
-	sticker *stickerAnimation
 	tint    ui.Color // the cover's main color, for the view that asked
 	failed  bool
 	retryAt time.Time // a failed request can be tried again after this time
@@ -138,14 +137,10 @@ func (c *artCache) peek(url string) *artwork {
 
 // get returns the cover at url, or nil while it loads.
 func (c *artCache) get(url string, backdrop bool) *artwork {
-	return c.getArtwork(url, backdrop, false)
+	return c.getArtwork(url, backdrop)
 }
 
-func (c *artCache) getSticker(url string) *artwork {
-	return c.getArtwork(url, false, true)
-}
-
-func (c *artCache) getArtwork(url string, backdrop, sticker bool) *artwork {
+func (c *artCache) getArtwork(url string, backdrop bool) *artwork {
 	if url == "" {
 		return nil
 	}
@@ -176,7 +171,7 @@ func (c *artCache) getArtwork(url string, backdrop, sticker bool) *artwork {
 	c.busy[key] = true
 	go func() {
 		c.sem <- struct{}{}
-		a, err := loadArtVia(c.disk, url, backdrop, sticker)
+		a, err := loadArtVia(c.disk, url, backdrop)
 		<-c.sem
 		c.post(func() {
 			delete(c.busy, key)
@@ -189,9 +184,7 @@ func (c *artCache) getArtwork(url string, backdrop, sticker bool) *artwork {
 			c.add(key, a)
 			// Shown by the frame post draws, the cover drops its pixels,
 			// which its data decodes again if they are needed.
-			if a.sticker == nil {
-				time.AfterFunc(artRelease, func() { mygo.RunOnMain(a.bmp.ReleasePixels) })
-			}
+			time.AfterFunc(artRelease, func() { mygo.RunOnMain(a.bmp.ReleasePixels) })
 		})
 	}()
 	return nil
@@ -206,25 +199,17 @@ const artRelease = time.Second
 // until restart or making a new request on every frame while offline.
 const artRetry = 30 * time.Second
 
-func loadArt(url string, backdrop, sticker bool) (*artwork, error) {
-	return loadArtVia(nil, url, backdrop, sticker)
-}
-
-// loadArtVia is loadArt, reading the bytes from disk if it keeps them,
-// and keeping those it fetches.
-func loadArtVia(disk *artDisk, url string, backdrop, sticker bool) (*artwork, error) {
-	var limit int64
-	if sticker {
-		limit = stickerInputLimit
-	}
+// loadArtVia reads the bytes from disk if it keeps them, and keeps those
+// it fetches.
+func loadArtVia(disk *artDisk, url string, backdrop bool) (*artwork, error) {
 	b, kept := disk.read(url)
 	if !kept {
 		var err error
-		if b, err = netease.FetchLimited(url, limit); err != nil {
+		if b, err = netease.Fetch(url); err != nil {
 			return nil, err
 		}
 	}
-	a, err := artOf(b, url, backdrop, sticker)
+	a, err := artOf(disk, b, url, backdrop)
 	if err == nil && !kept {
 		disk.write(url, b)
 	}
@@ -232,10 +217,7 @@ func loadArtVia(disk *artDisk, url string, backdrop, sticker bool) (*artwork, er
 }
 
 // artOf makes the artwork of b, the bytes of the picture at url.
-func artOf(b []byte, url string, backdrop, sticker bool) (*artwork, error) {
-	if sticker && isWebPSticker(b) {
-		return decodeWebPStickerFrames(b, 1)
-	}
+func artOf(disk *artDisk, b []byte, url string, backdrop bool) (*artwork, error) {
 	if _, n := netease.LocalSize(url); n > 0 {
 		b = thumbnail(b, n)
 	}
@@ -245,13 +227,35 @@ func artOf(b []byte, url string, backdrop, sticker bool) (*artwork, error) {
 	}
 	a := &artwork{bmp: bmp, size: len(b)}
 	if backdrop {
-		// Only the current cover asks for its color: decode it once more,
-		// here and now, rather than for every row.
-		if img, err := decodeImage(b); err == nil {
-			a.tint = dominantColor(img)
-		}
+		// Only the current cover asks for its color. A small copy of it
+		// costs far less to decode than the cover itself.
+		a.tint = coverTint(disk, url, b)
 	}
 	return a, nil
+}
+
+// coverTint takes the main color from a small copy kept on disk, falling
+// back to the bytes already fetched when it is not cached. It never fetches
+// the small copy itself: that would delay the cover for a network round trip.
+func coverTint(disk *artDisk, url string, full []byte) ui.Color {
+	if _, n := netease.LocalSize(url); n > 0 {
+		// The local cover is already the thumbnail its URL asked for.
+		if img, err := decodeImage(full); err == nil {
+			return dominantColor(img)
+		}
+		return ui.Color{}
+	}
+	if small := netease.Resized(url, 96); small != "" && small != url {
+		if b, ok := disk.read(small); ok {
+			if img, err := decodeImage(b); err == nil {
+				return dominantColor(img)
+			}
+		}
+	}
+	if img, err := decodeImage(full); err == nil {
+		return dominantColor(img)
+	}
+	return ui.Color{}
 }
 
 // thumbnail makes a local cover, b, no larger than n pixels across, as the
@@ -277,9 +281,9 @@ func thumbnail(b []byte, n int) []byte {
 		tw, th = max(1, w*n/h), n
 	}
 	out := image.NewRGBA(image.Rect(0, 0, tw, th))
-	xdraw.CatmullRom.Scale(out, out.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+	xdraw.BiLinear.Scale(out, out.Bounds(), img, img.Bounds(), xdraw.Src, nil)
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, out, &jpeg.Options{Quality: 90}); err != nil {
+	if err := jpeg.Encode(&buf, out, &jpeg.Options{Quality: 80}); err != nil {
 		return b
 	}
 	return buf.Bytes()
@@ -300,14 +304,6 @@ func decodeArt(b []byte) (*ui.Bitmap, image.Image, error) {
 // decodeBitmap decodes a cover for the GPU only: no CPU pixels, no palette.
 func decodeBitmap(b []byte) (*ui.Bitmap, error) {
 	return ui.DecodeBitmap(stripPNGAlphaTransparency(stillCover(b)))
-}
-
-func fetchImage(url string) (image.Image, error) {
-	b, err := netease.Fetch(url)
-	if err != nil {
-		return nil, err
-	}
-	return decodeImage(b)
 }
 
 func decodeImage(b []byte) (image.Image, error) {

@@ -11,10 +11,13 @@ import (
 // pointer over them while they are locked, which lets nothing else through
 // to them, and whether a game or a video is full screen in front.
 type deskState struct {
-	stop      chan struct{} // stops watchDesk
-	placed    mygo.Point    // where placeDesk last put the window
-	placedSet bool          // and the window hasn't been moved since
-	near      bool          // the pointer is over the locked lyrics
+	watching  bool        // watchDesk's clock runs
+	timer     *time.Timer // its next tick
+	waiting   bool        // idle and hidden: no tick until woken
+	gen       int         // changes as the watch stops, dropping old ticks
+	placed    mygo.Point  // where placeDesk last put the window
+	placedSet bool        // and the window hasn't been moved since
+	near      bool        // the pointer is over the locked lyrics
 	// unlockWin is the button that unlocks locked lyrics, in a window of
 	// its own over theirs while the pointer is over them, and unlockSince
 	// when it last showed, for it to come in.
@@ -51,42 +54,74 @@ type deskState struct {
 }
 
 // watchDesk follows, while the desktop lyrics are open, the pointer over
-// them and what is full screen, from a clock off the main thread: the
-// window, locked, hears nothing of the pointer, and drawing it on a clock
-// would take frames from a game.
+// them and what is full screen, from a clock that only runs while they
+// show: the window, locked, hears nothing of the pointer, and drawing it
+// on a clock would take frames from a game.
 func (a *app) watchDesk() {
 	a.stopDeskWatch()
-	stop := make(chan struct{})
-	a.desk.stop = stop
-	go func() {
-		t := time.NewTicker(500 * time.Millisecond)
-		defer t.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-t.C:
-				mygo.RunOnMain(a.deskTick)
-			}
-		}
-	}()
+	a.desk.watching = true
+	a.desk.gen++
+	a.scheduleDesk(500 * time.Millisecond)
 }
 
 // stopDeskWatch stops watchDesk, as the lyrics close.
 func (a *app) stopDeskWatch() {
-	if a.desk.stop != nil {
-		close(a.desk.stop)
-		a.desk.stop = nil
+	a.desk.watching = false
+	a.desk.waiting = false
+	a.desk.gen++
+	if a.desk.timer != nil {
+		a.desk.timer.Stop()
+		a.desk.timer = nil
 	}
 	a.desk.near, a.desk.covered, a.desk.idle = false, false, false
 	a.desk.idleSince = time.Time{}
 	a.dropFloat(&a.desk.unlockWin)
 }
 
+// scheduleDesk has the next tick run d from now, on the main thread.
+func (a *app) scheduleDesk(d time.Duration) {
+	if !a.desk.watching || a.desk.waiting {
+		return
+	}
+	if a.desk.timer != nil {
+		a.desk.timer.Stop()
+	}
+	a.desk.gen++
+	gen := a.desk.gen
+	a.desk.timer = time.AfterFunc(d, func() {
+		mygo.RunOnMain(func() {
+			if gen != a.desk.gen || !a.desk.watching {
+				return
+			}
+			a.desk.timer = nil
+			a.deskTick()
+		})
+	})
+}
+
+// wakeDeskWatch ticks at once, as something the lyrics follow changed.
+func (a *app) wakeDeskWatch() {
+	if !a.desk.watching {
+		return
+	}
+	a.desk.waiting = false
+	a.scheduleDesk(0)
+}
+
 // deskTick is a tick of watchDesk, on the main thread.
 func (a *app) deskTick() {
+	defer func() {
+		if a.desk.watching && a.desk.idle && a.deskWin != nil && !a.deskWin.IsVisible() {
+			// Nothing plays and they are out of the way: the player's
+			// changes, or showing them, wake the watch again.
+			a.desk.waiting = true
+			return
+		}
+		a.scheduleDesk(500 * time.Millisecond)
+	}()
 	w := a.deskWin
-	if w == nil || a.desk.stop == nil {
+	if w == nil || !a.desk.watching {
+		a.stopDeskWatch()
 		a.showDeskUnlock(false)
 		return
 	}

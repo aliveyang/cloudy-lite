@@ -5,7 +5,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -13,29 +12,28 @@ import (
 )
 
 // The pages of the home page's calendar beyond the daily card and 风格推荐:
-// the personal FM, playing there; 私人雷达, with the other radars beside
-// it; and 听歌周报, the songs played most in the last seven days. Which of
-// them the calendar holds, and in what order, the listener picks, in the
-// settings or under the bookmarks at the calendar's side.
+// the personal FM, playing there, and 私人雷达, with the other radars beside
+// it. Which of them the calendar holds, and in what order, the listener
+// picks, in the settings or under the bookmarks at the calendar's side.
 
 // deckAll is every page the calendar may hold, in the order it holds them
 // unless the listener orders them otherwise.
-var deckAll = []deckPage{deckDaily, deckStyle, deckRadar, deckFM, deckWeek}
+var deckAll = []deckPage{deckDaily, deckStyle, deckRadar, deckFM}
 
 // deckID names a page in the settings.
 func deckID(pg deckPage) string {
-	return [...]string{"daily", "style", "fm", "radar", "week"}[pg]
+	return [...]string{"daily", "style", "fm", "radar"}[pg]
 }
 
 // deckName names a page, for the strip that flips to it and the settings.
 func deckName(pg deckPage) string {
-	return [...]string{"每日推荐", "风格推荐", "私人 FM", "私人雷达", "听歌周报"}[pg]
+	return [...]string{"每日推荐", "风格推荐", "私人 FM", "私人雷达"}[pg]
 }
 
 // deckShort is a page's name on its bookmark, two characters, one over
 // the other.
 func deckShort(pg deckPage) string {
-	return [...]string{"日推", "风格", "FM", "雷达", "周报"}[pg]
+	return [...]string{"日推", "风格", "FM", "雷达"}[pg]
 }
 
 // deckOrder is the pages in the order the listener put them in, those
@@ -121,12 +119,6 @@ func (a *app) deckHas(pg deckPage) bool {
 		return a.styleCardShown()
 	case deckFM, deckRadar:
 		return a.profile != nil
-	case deckWeek:
-		if a.profile == nil {
-			return false
-		}
-		r, _ := a.deckWeekReport(time.Now())
-		return len(r.songs) > 0
 	}
 	return false
 }
@@ -147,10 +139,6 @@ func (a *app) deckCover(pg deckPage) string {
 	case deckRadar:
 		pl := a.radar.lists[radars[0].id]
 		return pl.Cover()
-	case deckWeek:
-		if r, _ := a.deckWeekReport(time.Now()); len(r.songs) > 0 {
-			return r.songs[0].Track.Album.PicURL
-		}
 	}
 	return ""
 }
@@ -176,9 +164,8 @@ func (a *app) deckInner(c *ui.Context) float32 {
 // right; clicked, it opens what open opens, if anything. Lying under
 // another page (back), it keeps still and takes no pointer.
 func (a *app) deckSheet(c *ui.Context, pg deckPage, back bool, cover string, open func(), words func(), side func(hovered bool)) {
-	// The glow is behind the cover at the right; 听歌周报's page, with bars
-	// there and covers beside them, has none.
-	glows := pg != deckWeek
+	// The glow is behind the cover at the right.
+	glows := true
 	// Its middle, from the right: the large cover's, or the small one's on
 	// narrow pages.
 	glowAt := float32(dailyPadX + 12 + 75)
@@ -423,7 +410,7 @@ func (a *app) deckTabs(c *ui.Context, pages []deckPage) {
 
 // deckDesc says what a page shows.
 func deckDesc(pg deckPage) string {
-	return [...]string{"今天的 30 首推荐", "按你选的风格挑选", "无尽推荐，直接在首页收听", "每天更新的雷达歌单", "最近 7 天听得最多的歌"}[pg]
+	return [...]string{"今天的 30 首推荐", "按你选的风格挑选", "无尽推荐，直接在首页收听", "每天更新的雷达歌单"}[pg]
 }
 
 // drawer builds fn under what comes before it while open.

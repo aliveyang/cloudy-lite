@@ -15,7 +15,6 @@ import (
 	"github.com/egoist/mygo/audio"
 
 	"netease-music-mygo/internal/netease"
-	"netease-music-mygo/internal/recognition"
 )
 
 // Automation lets tools on this computer operate Cloudy as the listener
@@ -162,44 +161,25 @@ type automationState struct {
 	NowPlaying bool   `json:"now_playing"`
 	// NowPlayingCalm is Now Playing faded to its calm view after the
 	// pointer stood still: the first press only wakes it (np_calm.go).
-	NowPlayingCalm bool `json:"now_playing_calm,omitempty"`
-	Settings       bool `json:"settings"`
-	QueueOpen      bool `json:"queue_open"`
-	// SongRecognition is the 听歌识曲 dialog (Windows), Recognizing whether
-	// it is capturing or matching now.
-	SongRecognition bool               `json:"song_recognition"`
-	Recognizing     bool               `json:"recognizing,omitempty"`
-	SignedIn        bool               `json:"signed_in"`
-	User            string             `json:"user,omitempty"`
-	UserID          int64              `json:"user_id,omitempty"`
-	Playing         bool               `json:"playing"`
-	Loading         bool               `json:"loading"`
-	Ready           bool               `json:"ready"`
-	PositionMS      int64              `json:"position_ms"`
-	DurationMS      int64              `json:"duration_ms"`
-	Volume          float64            `json:"volume"`
-	Track           *automationTrack   `json:"track,omitempty"`
-	Queue           []automationTrack  `json:"queue"`
-	QueueCount      int                `json:"queue_count"`
-	PlaybackError   string             `json:"playback_error,omitempty"`
-	Windows         []automationWindow `json:"windows"`
+	NowPlayingCalm bool               `json:"now_playing_calm,omitempty"`
+	Settings       bool               `json:"settings"`
+	QueueOpen      bool               `json:"queue_open"`
+	SignedIn       bool               `json:"signed_in"`
+	User           string             `json:"user,omitempty"`
+	UserID         int64              `json:"user_id,omitempty"`
+	Playing        bool               `json:"playing"`
+	Loading        bool               `json:"loading"`
+	Ready          bool               `json:"ready"`
+	PositionMS     int64              `json:"position_ms"`
+	DurationMS     int64              `json:"duration_ms"`
+	Volume         float64            `json:"volume"`
+	Track          *automationTrack   `json:"track,omitempty"`
+	Queue          []automationTrack  `json:"queue"`
+	QueueCount     int                `json:"queue_count"`
+	PlaybackError  string             `json:"playback_error,omitempty"`
+	Windows        []automationWindow `json:"windows"`
 	// Output is the format the audio output plays in while it is open.
 	Output *automationOutput `json:"output,omitempty"`
-	// Together is the 一起听 room the listener is in, if any.
-	Together *automationTogether `json:"together,omitempty"`
-}
-
-// automationTogether is a 一起听 room as app_state shows it.
-type automationTogether struct {
-	Room      string `json:"room"`
-	Connected bool   `json:"connected"`
-	Partner   string `json:"partner,omitempty"`
-	Unstable  bool   `json:"unstable,omitempty"`
-	PanelOpen bool   `json:"panel_open,omitempty"`
-	// TheirSong and TheirMS are where the other member was last known
-	// to be.
-	TheirSong int64 `json:"their_song,omitempty"`
-	TheirMS   int64 `json:"their_ms,omitempty"`
 }
 
 // automationOutput is the audio output's format: exclusive with the
@@ -217,7 +197,7 @@ var automationPages = [...]string{
 	pageHome: "home", pageDaily: "daily", pageCharts: "charts", pagePlaylist: "playlist",
 	pageSearch: "search", pageFM: "fm", pageArtist: "artist", pageAlbum: "album", pageUser: "user",
 	pagePodcast: "podcast", pagePodcasts: "podcasts", pageDownloads: "downloads", pageRecent: "recent",
-	pageCloud: "cloud", pageStyle: "style", pageLocal: "local", pageWeek: "week", pageHistoryDaily: "history_daily",
+	pageCloud: "cloud", pageStyle: "style", pageLocal: "local", pageHistoryDaily: "history_daily",
 }
 
 // automate answers a request of the MCP server. It runs off the main
@@ -350,14 +330,6 @@ func (a *app) automationAction(req automationRequest) error {
 		if req.Action == "open_queue" {
 			a.npPane = paneQueue
 		}
-	case "open_song_recognition":
-		if !recognition.Available {
-			return errors.New("song recognition is only on Windows")
-		}
-		a.settingsView.open = false
-		a.openSongRecognition()
-	case "close_song_recognition":
-		a.closeSongRecognition()
 	case "close_now_playing":
 		a.nowPlaying = false
 	case "set_desktop_lyrics":
@@ -383,25 +355,6 @@ func (a *app) automationAction(req automationRequest) error {
 			return errors.New("queue index is outside the current queue")
 		}
 		a.pl.Jump(*req.Index)
-	case "together_open":
-		a.settingsView.open = false
-		a.openTogether(a.pl.Current())
-	case "together_create":
-		if a.profile == nil || a.together.in {
-			return errors.New("together_create needs a signed-in account in no room")
-		}
-		a.togetherCreate(a.pl.Current(), 0)
-	case "together_join":
-		link, _ := req.Args["link"].(string)
-		if a.profile == nil || a.together.in || link == "" {
-			return errors.New("together_join needs a signed-in account in no room, and args.link")
-		}
-		a.togetherJoin(link)
-	case "together_leave":
-		if !a.together.in {
-			return errors.New("not in a 一起听 room")
-		}
-		a.togetherLeave()
 	case "seek":
 		if req.PositionMS == nil || *req.PositionMS < 0 || *req.PositionMS > a.pl.Duration().Milliseconds() || !a.pl.Ready() {
 			return errors.New("seek requires a ready track and a position_ms inside it")
@@ -479,7 +432,6 @@ func (a *app) automationState() automationState {
 		Page: page, PageID: a.route.id, Search: a.route.query, NowPlaying: a.nowPlaying,
 		NowPlayingCalm: a.nowPlaying && a.more.npCalm.calm,
 		Settings:       a.settingsView.open, QueueOpen: a.nowPlaying && a.npPane == paneQueue, SignedIn: a.profile != nil,
-		SongRecognition: a.songRecognition.open, Recognizing: a.songRecognition.cancel != nil,
 		Playing: a.pl.Playing(), Loading: a.pl.Loading(), Ready: a.pl.Ready(),
 		PositionMS: a.pl.Position().Milliseconds(), DurationMS: a.pl.Duration().Milliseconds(),
 		Volume: a.volume, PlaybackError: a.pl.Err(), QueueCount: len(queue), Queue: make([]automationTrack, 0, min(len(queue), 100)),
@@ -506,13 +458,6 @@ func (a *app) automationState() automationState {
 	}
 	for _, track := range queue[:min(len(queue), 100)] {
 		out.Queue = append(out.Queue, describe(track))
-	}
-	if t := &a.together; t.in {
-		out.Together = &automationTogether{Room: t.room.ID, Connected: t.room.Connected, Unstable: t.unstable, PanelOpen: t.open,
-			TheirSong: t.them.song, TheirMS: t.them.posAt(time.Now()).Milliseconds()}
-		if m, ok := a.togetherPartner(); ok {
-			out.Together.Partner = m.Nickname
-		}
 	}
 	for _, name := range []string{"main", "lyrics"} {
 		if w, err := a.automationWindow(name); err == nil {

@@ -53,17 +53,25 @@ func otherCacheDir(folder string) string {
 // folder, up to limit bytes: those read or written least recently go first.
 // Its methods may run on any goroutine.
 type artDisk struct {
-	mu    sync.Mutex
-	dir   string
-	limit int64
-	size  int64 // what the files take, -1 until measured
+	mu      sync.Mutex
+	pruneMu sync.Mutex
+	dir     string
+	limit   int64
+	size    int64 // what the files take, -1 until measured
+	// written counts bytes written while prune measures, which its walk
+	// may have missed: counting them again may trim early, never undercount.
+	written int64
 	// pruning says a prune is on its way.
 	pruning bool
 }
 
 func newArtDisk(dir string, limit int64) *artDisk {
 	d := &artDisk{dir: dir, limit: limit, size: -1}
-	go d.prune() // measures, and trims what a smaller limit left over
+	if limit > 0 {
+		// Measures and trims once the start is over: walking 256 folders
+		// while the first page loads would only make it wait.
+		time.AfterFunc(25*time.Second, d.prune)
+	}
 	return d
 }
 
@@ -93,12 +101,21 @@ func (d *artDisk) read(url string) ([]byte, bool) {
 		return nil, false
 	}
 	p := d.path(dir, url)
+	info, err := os.Stat(p)
+	if err != nil {
+		return nil, false
+	}
 	b, err := os.ReadFile(p)
 	if err != nil || len(b) == 0 {
 		return nil, false
 	}
 	now := time.Now()
-	os.Chtimes(p, now, now)
+	// Touching the file on every hit meant a metadata write for every
+	// cover drawn again. The prune's least recently used order is coarse
+	// enough to touch it only now and then.
+	if now.Sub(info.ModTime()) >= 12*time.Hour {
+		os.Chtimes(p, now, now)
+	}
 	return b, true
 }
 
@@ -123,6 +140,9 @@ func (d *artDisk) write(url string, b []byte) {
 	}
 	d.mu.Lock()
 	over := false
+	if d.pruning {
+		d.written += int64(len(b))
+	}
 	if d.size >= 0 {
 		d.size += int64(len(b))
 		over = d.size > d.limit && !d.pruning
@@ -139,9 +159,14 @@ func (d *artDisk) write(url string, b []byte) {
 // prune measures the pool, and drops the files used least recently until
 // it is within nine tenths of its limit.
 func (d *artDisk) prune() {
+	// Size, SetLimit and the delayed timer may ask at once: one walk at a
+	// time keeps written and size from overwriting each other.
+	d.pruneMu.Lock()
+	defer d.pruneMu.Unlock()
 	d.mu.Lock()
 	dir, limit := d.dir, d.limit
 	d.pruning = true
+	d.written = 0
 	d.mu.Unlock()
 	defer func() {
 		d.mu.Lock()
@@ -189,7 +214,8 @@ func (d *artDisk) prune() {
 	}
 	d.mu.Lock()
 	if d.dir == dir {
-		d.size = total
+		d.size = total + d.written
+		d.written = 0
 	}
 	d.mu.Unlock()
 }
@@ -230,8 +256,12 @@ func (d *artDisk) SetDir(dir string) {
 	d.prune()
 }
 
-// Clear drops all that the pool keeps.
+// Clear drops all that the pool keeps. It waits for a prune in flight:
+// that prune's old total would otherwise put the size back after the
+// files go.
 func (d *artDisk) Clear() {
+	d.pruneMu.Lock()
+	defer d.pruneMu.Unlock()
 	d.mu.Lock()
 	dir := d.dir
 	d.mu.Unlock()

@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"image"
-	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -94,24 +93,4 @@ func entranceTracks(n int, grouped bool) []netease.Track {
 		}
 	}
 	return tracks
-}
-
-func privateShowContents(tt *ui.Tester) {
-	tt.Advance(20 * time.Millisecond)
-}
-
-func privateReadMessage(tt *ui.Tester, chat *privateChat, index int) {
-	chat.prepareHistoryRows()
-	for i, entry := range chat.historyRows {
-		if entry.key.kind == privateHistoryMessage && entry.message == index {
-			chat.history.ScrollTo(i, ui.Start)
-			tt.Frame()
-			return
-		}
-	}
-	panic("test message missing")
-}
-
-func checkPrivateContactEntrance(t *testing.T, tt *ui.Tester, a *app, viewport *ui.Rect) int {
-	return 0
 }

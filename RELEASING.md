@@ -5,14 +5,15 @@ and no macOS or Linux artifact to wait for.
 
 1. Start from a clean `main` whose Test workflow passed on Windows.
 2. Bump `version` in `mygo.json` and add the same version section at the top of
-   `CHANGELOG.md`, in Chinese, describing what changed for listeners.
-3. Commit the two files as the version, e.g. `1.6.0`.
+   `CHANGELOG.md`, in Chinese, describing what changed for listeners. The tag
+   must be `v` followed by exactly that version, or the release workflow stops.
+3. Commit the two files as the version, e.g. `1.6.0-lite.2`.
 4. Push `main`, then tag the pushed commit:
 
    ```bash
    git push origin HEAD:main
-   git tag v1.6.0
-   git push origin v1.6.0
+   git tag "v<version>"
+   git push origin "v<version>"
    ```
 
 5. `.github/workflows/release.yml` builds the Windows amd64 and arm64
@@ -29,7 +30,7 @@ and no macOS or Linux artifact to wait for.
 6. Publish by hand:
 
    ```bash
-   gh release edit v1.6.0 --draft=false --latest
+   gh release edit "v<version>" --draft=false --latest
    ```
 
 7. Check the download page and install both architectures on Windows 10/11

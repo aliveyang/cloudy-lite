@@ -46,7 +46,7 @@ func encodeICO(src []byte) ([]byte, error) {
 	var entries [][]byte
 	for _, n := range iconSizes {
 		dst := image.NewNRGBA(image.Rect(0, 0, n, n))
-		xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
+		xdraw.BiLinear.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
 		if n >= 256 {
 			var buf bytes.Buffer
 			if err := png.Encode(&buf, dst); err != nil {

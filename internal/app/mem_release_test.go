@@ -174,6 +174,39 @@ func TestQuietCheckWaitsGap(t *testing.T) {
 	}
 }
 
+// Hidden to the tray, pages but the one showing, what loads and the liked
+// songs go, and so do searches but the one showing.
+func TestReleaseHiddenTrimsPagesHard(t *testing.T) {
+	a := newTestApp()
+	a.route = route{page: pagePlaylist, id: 1}
+	a.playlists[1] = &netease.Playlist{ID: 1}
+	a.playlists[2] = &netease.Playlist{ID: 2, SpecialType: 5}
+	a.loadingPl[3] = true
+	a.playlists[3] = &netease.Playlist{ID: 3}
+	for id := int64(10); id < 20; id++ {
+		a.playlists[id] = &netease.Playlist{ID: id}
+	}
+	a.releaseHidden(true)
+
+	if a.playlists[1] == nil || a.playlists[2] == nil || a.playlists[3] == nil {
+		t.Fatal("the page showing, the liked songs or what loads went")
+	}
+	for id := int64(10); id < 20; id++ {
+		if a.playlists[id] != nil {
+			t.Fatalf("playlist %d stayed", id)
+		}
+	}
+	now := route{page: pageSearch, query: "now"}
+	old := route{page: pageSearch, query: "old"}
+	a.route = now
+	a.searches[now] = &searchData{}
+	a.searches[old] = &searchData{}
+	a.releaseHidden(true)
+	if a.searches[now] == nil || a.searches[old] != nil {
+		t.Fatal("searches were not trimmed to the one showing")
+	}
+}
+
 // Hidden to the tray, the covers beyond hiddenArtLimit go, those asked for
 // last staying.
 func TestReleaseHiddenTrimsArt(t *testing.T) {

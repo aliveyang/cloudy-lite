@@ -169,8 +169,8 @@ func eapiSend(ctx context.Context, as eapiAs, path string, data map[string]any, 
 	return json.Unmarshal(body, out)
 }
 
-// eapiHeader is shared with private messaging, whose cookies belong to a
-// captured account. It never reads a global jar or the device file itself.
+// eapiHeader builds its headers from the cookies given, never from a
+// global jar or the device file itself.
 func eapiHeader(client map[string]string, deviceID string, cookies []*http.Cookie, now time.Time) map[string]string {
 	header := map[string]string{
 		"osver":       client["osver"],

@@ -37,6 +37,8 @@ func TestLiteHasNoForbiddenVisualEffects(t *testing.T) {
 		"." + "Blur(",
 		"Vibrancy" + "Sidebar",
 		"Vibrancy" + "GlassClear",
+		"time." + "Tick(",
+		"xdraw." + "CatmullRom",
 	}
 	root := filepath.Join("..", "..")
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -169,7 +171,7 @@ func TestLitePlaybackFrameBudget(t *testing.T) {
 		t.Errorf("a page under the player: %d frames a second", n)
 	}
 	a.nowPlaying = true
-	for _, pane := range []int{paneLyrics, paneQueue, paneWall} {
+	for _, pane := range []int{paneLyrics, paneQueue} {
 		a.npPane = pane
 		if n := framesAt(a, tt, 12*time.Second); n > 3 {
 			t.Errorf("Now Playing pane %d: %d frames a second", pane, n)

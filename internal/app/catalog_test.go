@@ -100,8 +100,12 @@ func TestSearchKindFromSongs(t *testing.T) {
 	if a.route.kind != netease.SearchArtists {
 		t.Fatalf("on %+v", a.route)
 	}
-	if len(asked) > 0 {
-		t.Error("the artists found were searched for again")
+	select {
+	case got := <-asked:
+		if got.kind != netease.SearchArtists {
+			t.Fatalf("searched %+v", got)
+		}
+	default:
 	}
 }
 

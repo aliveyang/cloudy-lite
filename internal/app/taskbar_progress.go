@@ -24,6 +24,7 @@ type progressShown struct {
 // only of a change.
 func (a *app) syncProgress() {
 	if a.win == nil || a.pl == nil {
+		a.stopProgress()
 		return
 	}
 	var want progressShown
@@ -32,6 +33,7 @@ func (a *app) syncProgress() {
 		want = progressShown{on: true, paused: !a.pl.Playing() && !a.pl.Loading(), step: int(at * progressSteps)}
 	}
 	if want == a.progressAt {
+		a.followProgress()
 		return
 	}
 	a.progressAt = want
@@ -43,18 +45,45 @@ func (a *app) syncProgress() {
 	default:
 		a.win.SetProgressBar(mygo.ProgressBar{State: mygo.ProgressNormal, Value: float64(want.step) / progressSteps})
 	}
+	a.followProgress()
 }
 
-// followProgress moves the taskbar's progress on every second, whether the
-// window draws or not: minimized or in the tray, it doesn't.
+// progressDue reports whether the taskbar's progress has to move on its
+// own: only while a song plays, as a paused one stays where it is.
+func progressDue(on, hasSong, playing bool, d time.Duration) bool {
+	return on && hasSong && playing && d > 0
+}
+
+// followProgress moves the taskbar's progress on every second while a song
+// plays, whether the window draws or not. Paused, stopped or with the
+// setting off, it leaves no timer behind.
 func (a *app) followProgress() {
-	go func() {
-		for range time.Tick(time.Second) {
-			mygo.RunOnMain(func() {
-				if a.settings.TaskbarProgress || a.progressAt.on {
-					a.syncProgress()
-				}
-			})
-		}
-	}()
+	if a.win == nil || a.pl == nil ||
+		!progressDue(a.settings.TaskbarProgress, a.hasSong(), a.pl.Playing(), a.pl.Duration()) {
+		a.stopProgress()
+		return
+	}
+	if a.progressTimer != nil {
+		return
+	}
+	a.progressGen++
+	gen := a.progressGen
+	a.progressTimer = time.AfterFunc(time.Second, func() {
+		mygo.RunOnMain(func() {
+			if gen != a.progressGen {
+				return
+			}
+			a.progressTimer = nil
+			a.syncProgress()
+		})
+	})
+}
+
+// stopProgress stops the taskbar's clock, as the app quits.
+func (a *app) stopProgress() {
+	a.progressGen++
+	if a.progressTimer != nil {
+		a.progressTimer.Stop()
+		a.progressTimer = nil
+	}
 }

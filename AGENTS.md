@@ -4,7 +4,7 @@ Cloudy Lite is a stripped-down, ultra-lightweight fork of Cloudy (`nya-owo/cloud
 
 ## Shell on Windows (Hard Rule)
 
-This repository is worked on from Windows. Every shell command must run in **PowerShell** (`pwsh` / `powershell`), and every `exec_command` call must explicitly set its shell to PowerShell, including simple file reads. Before sending a command, check that the tool call's `shell` field is `powershell`; never pass `bash`, `sh`, Git Bash, WSL, or another POSIX shell. The login shell is not a reliable substitute, and bash sessions started here can hang without returning output. If a command returns no output or hangs, stop it and re-run the same command under PowerShell rather than switching shells. Use PowerShell cmdlets and syntax for paths, environment variables, loops, and file operations; do not pass PowerShell-produced paths to another shell for deletion or moving.
+Every `exec_command` call must explicitly set its `shell` field to `powershell`, including simple file reads; never pass `bash`, `sh`, Git Bash, WSL, or another POSIX shell. The login shell is not reliable: bash sessions started here can hang without returning output. If a command returns no output or hangs, stop it and re-run the same command under PowerShell rather than switching shells. Do not pass PowerShell-produced paths to another shell for deletion or moving.
 
 ## Lite Guardrails (Hard Rules)
 

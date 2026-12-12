@@ -45,7 +45,7 @@ var iconLooks = []struct{ id, label string }{
 }
 
 // testBuild tells whether this build is not the release, by its name.
-var testBuild = sync.OnceValue(func() bool { return mygo.App.Name() != "Cloudy" })
+var testBuild = sync.OnceValue(func() bool { return mygo.App.Name() != "Cloudy Lite" })
 
 // brandFile is the embedded icon of a look, light or dark; on the
 // taskbar, a test build's gradient is the warm one.

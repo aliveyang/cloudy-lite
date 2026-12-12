@@ -71,18 +71,13 @@ func (a *app) privateStickerButton(c *ui.Context, chat *privateChat, ink paneInk
 		}
 	})
 	const key = "dm-sticker-picker"
-	// It grows up out of its button, and goes back into it.
-	k := a.growK(c, key, p.open, growOpen)
-	if k <= growGone && !p.open {
+	if !p.open {
 		return
 	}
-	from := button.Bounds()
 	content := func(panel ui.Element) {
 		panel.AttachTo(button, ui.AnchorTopStart, ui.AnchorBottomStart).Size(privateStickerPanelWidth, 310).TextColor(ink.text)
-		if p.open {
-			panel.Label("选择网易云表情")
-		}
-		a.growInside(c, panel, key, k, p.open, from, 14, 20, privateStickerPanelWidth, 310, func(body ui.Element) {
+		panel.Label("选择网易云表情")
+		a.popoverPanel(c, key, 20, privateStickerPanelWidth, 310, func(body ui.Element) {
 			body.Padding(privateStickerPanelPadding).Gap(8)
 			body.Children(func() {
 				title := p.title()
@@ -137,15 +132,7 @@ func (a *app) privateStickerButton(c *ui.Context, chat *privateChat, ink paneInk
 			})
 		})
 	}
-	if p.open {
-		ui.PopoverBase(c.Key(key), button, &p.open, content)
-	} else {
-		// Keep the anchored surface in front of the dialog without the popover's dismissal scope.
-		ui.Overlay(c, func() {
-			panel := ui.Box(c.Key(key)).Inert()
-			panel.Children(func() { content(panel) })
-		})
-	}
+	ui.PopoverBase(c.Key(key), button, &p.open, content)
 }
 
 func (a *app) privateStickerTile(c *ui.Context, chat *privateChat, sticker netease.PrivateSticker, passive bool, ink paneInk) {
@@ -169,7 +156,7 @@ func (a *app) privateStickerTile(c *ui.Context, chat *privateChat, sticker netea
 	if !passive && cell.Hovered() {
 		cell.Background(ink.hover)
 	}
-	cell.Children(func() { sticker.URL = a.privateStickerImage(c, sticker, imageSize, false) })
+	cell.Children(func() { sticker.URL = a.privateStickerImage(c, sticker, imageSize) })
 	if passive {
 		return
 	}
@@ -196,11 +183,8 @@ func (a *app) privateStickerTabs(c *ui.Context, ink paneInk) {
 		}
 		tab.Children(func() {
 			if selected {
-				pill := ui.Box(c.Key("dm-sticker-tab-pill")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
+				ui.Box(c.Key("dm-sticker-tab-pill")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
 					Radius(8).PassThrough().Background(ink.hover)
-				if a.motion == motionFull {
-					pill.Transition(ui.ElementTransition{Animation: &motionPane, Match: dmContactPillMatch{stickers: true}})
-				}
 			}
 			// Keep the glyph above the absolute selection background.
 			ui.Row(c.Key("dm-sticker-tab-icon")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
@@ -300,7 +284,7 @@ func (a *app) privateStickerTabBitmap(id string) (*ui.Bitmap, string) {
 	}
 	for _, sticker := range page.Items {
 		// The page may outlive its artwork in the shared cache.
-		art, _ := a.privateStickerArtwork(sticker, false)
+		art, _ := a.privateStickerArtwork(sticker)
 		if bmp := bitmap(art); bmp != nil {
 			return bmp, ""
 		}
@@ -311,78 +295,47 @@ func (a *app) privateStickerTabBitmap(id string) (*ui.Bitmap, string) {
 	return nil, "封面暂不可用"
 }
 
-func (a *app) privateStickerArtwork(sticker netease.PrivateSticker, animate bool) (*artwork, string) {
+func (a *app) privateStickerArtwork(sticker netease.PrivateSticker) (*artwork, string) {
 	src := sticker.URL
-	art := a.privateStickerGet(src, animate)
+	art := a.privateStickerGet(src)
 	if art != nil && art.failed && sticker.AlternateURL != "" {
 		src = sticker.AlternateURL
-		art = a.privateStickerGet(src, animate)
+		art = a.privateStickerGet(src)
 	}
 	return art, src
 }
 
 // privateStickerGet asks the cover cache for a sticker and notes it, so
 // that closing the messages lets go of every sticker they loaded.
-func (a *app) privateStickerGet(src string, animate bool) *artwork {
+func (a *app) privateStickerGet(src string) *artwork {
 	key := src
-	if animate {
-		key += "#sticker" // as getArtwork keys it
-	}
 	if a.dm.stickerArt == nil {
 		a.dm.stickerArt = map[string]bool{}
 	}
 	a.dm.stickerArt[key] = true
-	return a.art.getSticker(src, animate)
+	return a.art.getSticker(src)
 }
 
 // Return the same official image URL the picker is showing.
-func (a *app) privateStickerImage(c *ui.Context, sticker netease.PrivateSticker, size float32, animate bool) string {
-	art, src := a.privateStickerArtwork(sticker, animate)
+func (a *app) privateStickerImage(c *ui.Context, sticker netease.PrivateSticker, size float32) string {
+	art, src := a.privateStickerArtwork(sticker)
 	bmp := bitmap(art)
 	label := "表情"
 	if sticker.Name != "" {
 		label += "：" + sticker.Name
 	}
-	if !animate && bmp != nil {
+	if bmp != nil {
 		ui.Image(c.Key("sticker-image"), bmp).Size(size, size).Fit(ui.Contain).Label(label)
 		return src
 	}
 	box := ui.Box(c.Key("sticker-image")).Size(size, size).Center().Role(ui.RoleImage).Label(label)
-	if bmp == nil {
-		if animate {
-			box.Jump("art", 0)
-		}
-		box.Radius(8).Background(a.pal.hover)
-		if art != nil && art.failed {
-			box.Role(ui.RoleGroup).Label("图片加载失败").Children(func() {
-				ui.Text(c, "加载失败").FontSize(10).TextColor(a.pal.muted)
-			})
-			return ""
-		}
-		return src
+	box.Radius(8).Background(a.pal.hover)
+	if art != nil && art.failed {
+		box.Role(ui.RoleGroup).Label("图片加载失败").Children(func() {
+			ui.Text(c, "加载失败").FontSize(10).TextColor(a.pal.muted)
+		})
+		return ""
 	}
-	in := float32(1)
-	if a.motion != motionOff {
-		in = artIn(box, bmp)
-	} else {
-		box.Jump("art", 1)
-	}
-	if in < 1 {
-		box.Radius(8).Background(a.pal.hover.Alpha(1 - in))
-	}
-	if in == 0 {
-		return src
-	}
-	box.Children(func() {
-		if animate && art.sticker != nil && a.motion != motionOff {
-			ui.Box(c).Size(size, size).Opacity(in).Draw(func(p *ui.Painter, r ui.Rect) {
-				// Keep the cache entry alive for as long as its frames are drawn.
-				art.sticker.paint(p, r)
-			})
-		} else {
-			ui.Image(c, bmp).Size(size, size).Fit(ui.Contain).Opacity(in)
-		}
-	})
 	return src
 }
 

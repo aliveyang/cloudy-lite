@@ -408,11 +408,10 @@ func (a *app) artistHeader(c *ui.Context, d *artistData) {
 		if photo == "" {
 			photo = ar.PicURL
 		}
-		ui.Box(c).Size(artistPhotoSize, artistPhotoSize).Radius(artistPhotoSize/2).Shadow(0, 18, 40, -10, p.cardShade).Children(func() {
+		ui.Box(c).Size(artistPhotoSize, artistPhotoSize).Radius(artistPhotoSize/2).Border(1, p.hairline).Children(func() {
 			a.coverFill(c, photo, 600, artistPhotoSize/2)
 		})
 		info := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8)
-		a.loadedIn(info, 0)
 		info.Children(func() {
 			ui.Text(c, "歌手").FontSize(12).FontWeight(600).TextColor(p.accent)
 			ui.Text(c, ar.Name).FontSize(30).FontWeight(800).LetterSpacing(-0.6).MaxLines(2).LineHeight(1.2)

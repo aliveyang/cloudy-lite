@@ -83,18 +83,10 @@ func (a *app) openSettingsAt(category settingsCategory) {
 func (a *app) changed() {
 	a.settings.save()
 	// Every window, the floating ones too, from their next frame.
-	ui.SetIgnoreReduceMotion(a.settings.IgnoreSystemMotion)
 	if a.win != nil {
 		// The theme source reaches the app's loop, which a view built in a
 		// test has none of.
 		a.settings.applyAppearance()
-		if material := a.settings.mainWindowMaterial(); material != a.windowMaterial {
-			a.windowMaterial = material
-			a.win.SetVibrancy(material)
-		}
-	}
-	if a.notch != nil {
-		a.notch.setEnabled(a.settings.Notch)
 	}
 	a.redraw()
 }
@@ -126,37 +118,6 @@ func (a *app) settingsPanel(c *ui.Context) {
 						a.settingsView.open = false
 					}
 				})
-			})
-		})
-	})
-}
-
-func (a *app) globalGlassDialog(c *ui.Context) {
-	sv := &a.settingsView
-	if !sv.open {
-		sv.confirmGlass = false
-	}
-	a.dialog(c, "confirm-global-glass", 0.25, &sv.confirmGlass, func(panel ui.Element) {
-		ink := a.inkOn(false)
-		panel.Width(410).TextColor(ink.text).Label("全局液态玻璃确认")
-		a.dialogPane(panel, 26, false)
-		panel.Children(func() {
-			dialogHeader(c, ink, "开启全局液态玻璃？", "", func() { sv.confirmGlass = false })
-			ui.Row(c).PaddingX(28).Gap(8).AlignItems(ui.Start).Children(func() {
-				ui.Icon(c, iconWarn).Size(16, 16).Shrink(0).TextColor(warnColor)
-				ui.Text(c, "实时折射会增加性能开销，部分背景下文字可能略难读。").
-					FontSize(13).LineHeight(1.4).TextColor(ink.muted).Shrink(1).MinWidth(0)
-			})
-			dialogFooter(c, func() {
-				if settingButton(c.Key("cancel"), ink, "取消", nil, false, false).Clicked() {
-					sv.confirmGlass = false
-				}
-				if primaryButton(c.Key("confirm"), "确认开启", nil, a.pal, false).Clicked() {
-					sv.confirmGlass = false
-					a.settings.GlobalGlass = true
-					a.leavePowerSaver()
-					a.changed()
-				}
 			})
 		})
 	})
@@ -535,9 +496,6 @@ func (k *settingsKit) block(words string, fn func()) {
 // its ⌄ (choose, menu) or this.
 func (k *settingsKit) button(key any, label string, icon *ui.SVG, disabled, danger bool) ui.Element {
 	b := settingAction(k.c.Key(key), k.ink, k.a.pal.accent, label, icon, disabled, danger)
-	if b.Clicked() {
-		k.a.pressedFrom(b, 14) // what it opens flies out of it
-	}
 	return b
 }
 
@@ -673,11 +631,6 @@ func settingButton(c *ui.Context, ink paneInk, label string, icon *ui.SVG, disab
 	if disabled {
 		b.Opacity(0.45)
 	}
-	pose := ui.Pose{}
-	if b.Pressed() && !disabled {
-		pose.Scale = 0.96
-	}
-	b.AnimatePose(pose, ui.Snappy)
 	b.Children(func() {
 		if icon != nil {
 			ui.Icon(c, icon).Size(14, 14)
@@ -727,36 +680,16 @@ func (a *app) settingsBody(c *ui.Context) {
 	// entire viewport, softening even the text well outside its fade band.
 	viewport.Children(func() {
 		page := ui.Scroll(c.Key(key)).Label(label+"设置项").TrackScroll(scroll).Fill().Padding(4, 30, 12, 26)
-		if a.motion != motionOff {
-			// The category before goes at once, nearly: the next comes in
-			// over where it was.
-			page.Transition(ui.ElementTransition{Animation: &settingsLeave, Exit: &ui.Motion{}})
-		}
-		// Not as the settings open: they come in whole.
-		swap := a.motion != motionOff && !a.dialogScaling
-		if swap {
-			// The scroll only fades, its clip where it is: moved, a clip
-			// is drawn on the CPU, and the whole page with it.
-			a.enterAfterPaint(page, ui.Pose{Fade: 1}, motionSwap)
-		}
 		body := func() {
 			if k.query == "" {
 				cat := settingsCategories[a.settingsView.tab]
 				if a.settingsView.tab == settingsAbout && a.support.page {
 					// 支持 Cloudy, in place of 关于's page, which it goes back to.
 					col := ui.Column(c.Key("support"))
-					if swap {
-						a.enterAfterPaint(col, ui.Pose{Y: 8}, motionSwap)
-					}
 					col.Children(func() { a.supportPage(k) })
 					return
 				}
 				col := ui.Column(c.Key(a.settingsView.tab))
-				if swap {
-					// What it holds rises, only moved: a move the renderer
-					// folds into where it draws.
-					a.enterAfterPaint(col, ui.Pose{Y: 8}, motionSwap)
-				}
 				col.Children(func() {
 					ui.Text(c, cat.label).FontSize(26).FontWeight(700).Margin(0, 40, 0, 4)
 					a.settingsPage(k, a.settingsView.tab)
@@ -856,7 +789,6 @@ func (a *app) settingsAccountPage(k *settingsKit) {
 					}
 				})
 				if b := k.button("logout", "退出登录", iconSignOut, false, true); b.Clicked() {
-					a.growFrom("sign-out", b, 14)
 					a.askSignOut()
 				}
 			})
@@ -912,30 +844,15 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 		k.row("音量均衡", "按网易云测得的响度调整音量，让每首歌听起来一样响", func() {
 			k.toggle("normalize", "音量均衡", &s.Normalize, false, func() { a.pl.SetVolume(a.volume) })
 		})
-		// Smart, how far it goes is the row's value; otherwise what it is,
-		// its tooltip.
-		transitionRow, desc := k.row, "一首歌放完、接上下一首的方式，只对歌曲生效；开启后手动切歌也会短暂淡入淡出"
-		if s.transition() == transitionSmart && a.smartLevel() != "" {
-			transitionRow, desc = k.stateRow, a.smartLevel()
-		}
-		transitionRow("歌曲过渡", desc, func() {
+		k.row("歌曲过渡", "一首歌放完、接上下一首的方式，只对歌曲生效；开启后手动切歌也会短暂淡入淡出", func() {
 			i := s.transition()
 			if k.pickTips("transition", &i, []string{
 				"一首放完再放下一首",
 				"每首歌快结束时渐渐变轻，下一首渐渐响起",
-				"像 DJ 一样接歌：先听两首歌的节奏和结尾，再自动决定是在鼓点上直接切过去，还是慢慢叠过去；两首速度接近时会对齐鼓点。不会盖住最后一句歌词，专辑里连着的歌照原样播放",
-			}, "关闭", "淡入淡出", "智能混音") {
+			}, "关闭", "淡入淡出") {
 				s.setTransition(i)
 				a.changed()
-				a.useAutomix()
 			}
-		})
-		a.automixRow(k, s.transition() == transitionSmart)
-		k.sub("使用完全体", "打开后，换歌前后约两分钟，后台会额外占用 400 MB～1 GB 内存", s.transition() == transitionSmart && a.automixReady(), func() {
-			k.toggle("automix-use", "使用完全体", &s.AutomixUse, false, a.useAutomix)
-		})
-		k.sub("鼓点加花", "换歌前，上一首的鼓越敲越密、越来越快，在下一首进来的那一刻落下", a.automixInUse(), func() {
-			k.toggle("build-up", "鼓点加花", &s.BuildUp, false, nil)
 		})
 		if s.transition() == transitionFade {
 			k.sub("淡入淡出时长", "两首歌最多重叠的时间；歌很短时会缩短，不超过一首的四分之一", true, func() {
@@ -965,7 +882,6 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 		})
 		k.sub("均衡器与预设", "", true, func() {
 			if b := k.button("effects-open", "调节…", nil, false, false); b.Clicked() {
-				a.growFrom("effects", b, 14)
 				a.openEffects()
 			}
 		})
@@ -992,9 +908,6 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 			k.toggle("chorus-marks", "在进度条上标出副歌", &s.ChorusMarks, false, nil)
 		})
 	})
-	if a.captionsShown() {
-		k.group("播客字幕", func() { a.captionSettings(k) })
-	}
 }
 
 // scaleChoices are sizes of lyrics, from small to large, in tenths.
@@ -1031,7 +944,7 @@ func (a *app) settingsThemeGroup(k *settingsKit) {
 				// is the setting's at once, the theme the window's once the
 				// window as it was is kept (applyAppearance, in changed).
 				s.Appearance = modes[i]
-				a.revealTheme(a.mk.segAt, a.changed)
+				a.changed()
 			}
 		})
 		// One row for where the accent comes from: a color of ours, the
@@ -1085,12 +998,9 @@ func (a *app) settingsThemeGroup(k *settingsKit) {
 						own = false
 					}
 				}
-				var at ui.Rect
 				if a.accentSwatch(c.Key("accent-custom"), ink, "自定义主题色", !cover && own, func(b ui.Element) {
-					at = b.Bounds()
 					b.Draw(func(pt *ui.Painter, r ui.Rect) { colorWheel(pt, r) })
 				}) {
-					a.growFromRect("accent", at, at.H/2) // the picker flies out of the wheel
 					draft := base.accent
 					if hex := a.chosenAccent(); hex != "" {
 						draft = ui.Hex(hex)
@@ -1150,12 +1060,7 @@ func (a *app) accentSwatch(c *ui.Context, ink paneInk, label string, on bool, fi
 	// they stay on one center at any scale.
 	const box, dot = 30, 22
 	b := ui.ButtonBase(c).Size(box, box).Radius(999).Center().FocusRing(false).Label(label).Tooltip(label)
-	ring := b.AnimateTo("ring", b2f(on), motionHover)
-	pose := ui.Pose{}
-	if b.Hovered() && !on {
-		pose.Scale = 1.08
-	}
-	b.AnimatePose(a.pressedLift(b, pose), motionHover)
+	ring := b2f(on)
 	b.Children(func() {
 		if ring > 0.01 {
 			ui.Box(c.Key("ring")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(999).Border(2, ink.text.Alpha(ring)).PassThrough()
@@ -1172,12 +1077,7 @@ func (a *app) accentSwatch(c *ui.Context, ink paneInk, label string, on bool, fi
 func (a *app) iconSwatch(c *ui.Context, ink paneInk, label, tip string, on bool, bmp *ui.Bitmap) bool {
 	const box, icon = 34, 26
 	b := ui.ButtonBase(c).Size(box, box).Radius(8).Center().FocusRing(false).Label(label).Tooltip(tip)
-	ring := b.AnimateTo("ring", b2f(on), motionHover)
-	pose := ui.Pose{}
-	if b.Hovered() && !on {
-		pose.Scale = 1.08
-	}
-	b.AnimatePose(a.pressedLift(b, pose), motionHover)
+	ring := b2f(on)
 	b.Children(func() {
 		if ring > 0.01 {
 			ui.Box(c.Key("ring")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(8).Border(2, ink.text.Alpha(ring)).PassThrough()
@@ -1433,100 +1333,27 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 				a.changed()
 			}
 		})
-		k.row("迷你窗口", "用一个置顶的小窗口代替主窗口；托盘菜单里也能打开", func() {
-			if k.button("mini", "打开", nil, false, false).Clicked() {
-				a.settingsView.open = false
-				a.showMini()
-			}
-		})
-		k.row("重置窗口位置", "桌面歌词和迷你窗口回到主屏幕的默认位置，找不到它们时用", func() {
+		k.row("重置窗口位置", "桌面歌词回到主屏幕的默认位置，找不到它时用", func() {
 			if k.button("reset-spots", "重置", nil, false, false).Clicked() {
 				a.resetFloatSpots()
-				a.say("reset-spots", "桌面歌词和迷你窗口已回到默认位置")
+				a.say("reset-spots", "桌面歌词已回到默认位置")
 			}
 		})
 	})
-	// Only on macOS, the one with a notch player (#375): its greeting turns
-	// it on, and here it is turned off.
-	if a.notch != nil {
-		k.group("刘海播放器", func() {
-			k.row("显示刘海播放器", "像灵动岛一样，指针在屏幕顶部的刘海处停一下，展开迷你播放器", func() {
-				k.toggle("notch", "显示刘海播放器", &s.Notch, false, nil)
-			})
-			k.sub("播放时显示封面和波形", "显示在刘海两侧，可能遮挡刘海旁的菜单栏图标", s.Notch, func() {
-				k.toggle("notch-activity", "播放时显示封面和波形", &s.NotchActivity, false, nil)
-			})
-			k.sub("在没有刘海的屏幕上常驻", "关闭时，把指针推到屏幕顶部中央才会出现，不遮挡菜单栏", s.Notch, func() {
-				k.toggle("notch-virtual", "在没有刘海的屏幕上常驻", &s.NotchVirtual, false, nil)
-			})
-		})
-	}
 	k.group("任务栏与系统媒体", func() {
 		k.row("任务栏播放进度", "在任务栏图标上显示当前歌曲播放到哪里，暂停时显示为黄色", func() {
 			k.toggle("taskbar-progress", "任务栏播放进度", &s.TaskbarProgress, false, a.syncProgress)
-		})
-		choices := []string{"标准", "高清", "原图"}
-		sizes := []int{600, 1080, -1}
-		chosen := choices[0]
-		for i, n := range sizes {
-			if s.MediaCover == n {
-				chosen = choices[i]
-			}
-		}
-		k.row("系统媒体封面", "系统媒体控件和读取它的壁纸、小组件拿到的封面：标准 600 像素，高清 1080 像素；原图最清晰，但每首歌要多下载几 MB", func() {
-			k.choose("media-cover", "系统媒体封面清晰度", chosen, choices, func(i int) {
-				s.MediaCover = sizes[i]
-				a.changed()
-				a.useMediaCover(true)
-			})
 		})
 	})
 }
 
 func (a *app) settingsAboutPage(k *settingsKit) {
-	s := &a.settings
 	k.group("", func() {
 		k.block("软件信息 版本 当前版本 检查更新 源码 原项目 开源 "+mygo.App.Version(), func() { a.aboutCard(k) })
 	})
 	k.group("支持作者", func() {
 		k.block(supportWords, func() { a.supportCard(k) })
 	})
-	a.talkGroup(k)
-	if a.updates {
-		k.group("更新", func() {
-			// When it last looked is the row's value; what it does, its
-			// tooltip.
-			checks := settingRow{label: "提醒新版本", desc: "每天检查一次是否有新版本"}
-			if s.UpdateChecked > 0 {
-				checks = settingRow{label: "提醒新版本", desc: "上次检查：" + commentTime(time.Unix(s.UpdateChecked, 0), time.Now()), keep: true, tip: "每天检查一次是否有新版本"}
-			}
-			k.rowOf(checks, func() {
-				k.toggle("update-checks", "提醒新版本", &s.UpdateChecks, false, nil)
-			})
-			// Installing in the background goes with the checks,
-			// which find what it installs.
-			k.sub("自动安装更新", "后台发现新版本时直接装好，下次打开软件时生效；手动检查仍会先问你", s.UpdateChecks, func() {
-				k.toggle("update-downloads", "自动安装更新", &s.UpdateInstall, false, nil)
-			})
-			a.channelRow(k)
-			k.row("下载源", "自动：先连 GitHub，连不上再换镜像源；也可以固定用其中一个。无论从哪里下载，都会校验签名", func() {
-				sources := updateSources()
-				labels := make([]string, len(sources))
-				chosen := sources[0].label
-				for i, src := range sources {
-					labels[i] = src.label
-					if src.source == s.UpdateSource {
-						chosen = src.label
-					}
-				}
-				k.choose("update-source", "下载源", chosen, labels, func(i int) {
-					s.UpdateSource = sources[i].source
-					a.applyUpdateSource()
-					a.changed()
-				})
-			})
-		})
-	}
 }
 
 // settingSlider is a slider of a setting, from 0 to 1, with how far it is
@@ -1552,7 +1379,6 @@ func (a *app) settingSlider(c *ui.Context, label string, v *float64, on bool, in
 		if s.Hovered() || held {
 			thick = 5
 		}
-		thick = s.AnimateTo("thick", thick, ui.Snappy)
 		at, accent := float32(*v), a.pal.accent
 		s.Draw(func(p *ui.Painter, r ui.Rect) {
 			y := r.Y + (r.H-thick)/2

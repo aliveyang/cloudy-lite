@@ -26,7 +26,6 @@ func TestPrivateStickerIdleRepaint(t *testing.T) {
 	a, _ := privateTestApp(t)
 	// The visible small-emoji tab already has an icon in this fixture.
 	a.art.add(privateSmallEmojiURLs[privateSmallEmojiMarkers[0]], &artwork{bmp: thumbnail, used: time.Now()})
-	a.settings.GlobalGlass, a.settings.GlassPanels = true, true
 	user := a.dm.contacts[0].User
 	a.openPrivateMessages(&user)
 	a.dm.stickers.groups = []netease.PrivateStickerGroup{{ID: "1", Name: "一起听"}}

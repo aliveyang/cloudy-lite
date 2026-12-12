@@ -106,7 +106,7 @@ func TestCoversKeptOnDisk(t *testing.T) {
 	png.Encode(&buf, img)
 	url := "https://p1.music.126.net/never-fetched.jpg?param=96y96"
 	d.write(url, buf.Bytes())
-	a, err := loadArtVia(d, url, false, false, false)
+	a, err := loadArtVia(d, url, false, false)
 	if err != nil || a == nil || a.bmp == nil {
 		t.Fatalf("not read back from disk: %v", err)
 	}
@@ -264,25 +264,5 @@ func TestStandingEnglishWraps(t *testing.T) {
 		if p.h > room {
 			t.Errorf("%q longer than a column", p.text)
 		}
-	}
-}
-
-// A long line slides into its ends gently: no faster at an end than in
-// between, and at rest there.
-func TestDeskSlideEasesAtTheEnds(t *testing.T) {
-	const run, d = 400, 60
-	if softClamp(-200, run, d) != 0 || softClamp(900, run, d) != run || softClamp(200, run, d) != 200 {
-		t.Fatal("not held within its ends")
-	}
-	prev := softClamp(-d, run, d)
-	for x := float32(-d) + 1; x <= run+d; x++ {
-		v := softClamp(x, run, d)
-		if step := v - prev; step < -0.001 || step > 1.001 {
-			t.Fatalf("at %v it moved %v", x, step)
-		}
-		prev = v
-	}
-	if near := softClamp(run+d-1, run, d); run-near > 0.01 {
-		t.Errorf("still %v from the end just before it", run-near)
 	}
 }

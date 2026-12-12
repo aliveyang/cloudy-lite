@@ -59,6 +59,10 @@ func TestCoveredPageKeepsItsPlace(t *testing.T) {
 func shown(tt *ui.Tester) string {
 	var s string
 	for _, text := range tt.Texts() {
+		switch text {
+		case "下载", "添加到歌单", "查看评论", "更多", "喜欢":
+			continue // row actions follow the pointer, not the page's place
+		}
 		if r, ok := tt.Find(text); ok {
 			s += fmt.Sprintf("%s@%.0f,%.0f ", text, r.X, r.Y)
 		}

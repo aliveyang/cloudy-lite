@@ -865,6 +865,9 @@ func Sized(pic string, n int) string {
 	if pic == "" {
 		return ""
 	}
+	// Lite never asks for more than 400px: the largest cover it draws is
+	// the Now Playing view, and smaller requests save bandwidth and memory.
+	n = min(n, 400)
 	if !strings.HasPrefix(pic, "http://") && !strings.HasPrefix(pic, "https://") {
 		if _, ok := localPath(pic); ok && n > 0 {
 			return fmt.Sprintf("%s%s%d", pic, localSizeMark, n)

@@ -19,9 +19,9 @@ import (
 	"time"
 )
 
-// The live tools reach a running Cloudy through the socket it listens on
+// The live tools reach a running Cloudy Lite through the socket it listens on
 // (internal/app/automation_server.go): the
-// listener's own Cloudy, signed in, at %TEMP%\cloudy-automation.sock, or
+// listener's own Cloudy Lite, signed in, at %TEMP%\cloudy-lite-automation.sock, or
 // one this server started.
 
 const automationProtocol = 4
@@ -182,8 +182,8 @@ func mySocket() (string, error) {
 	if p := os.Getenv("CLOUDY_AUTOMATION_SOCKET"); p != "" {
 		return p, nil
 	}
-	// The temporary folder, as Cloudy's (internal/app/automation_server.go).
-	return filepath.Join(os.TempDir(), "cloudy-automation.sock"), nil
+	// The temporary folder, as Cloudy Lite's (internal/app/automation_server.go).
+	return filepath.Join(os.TempDir(), "cloudy-lite-automation.sock"), nil
 }
 
 // dial connects to the Cloudy at socket and greets it.

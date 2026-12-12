@@ -277,9 +277,9 @@ func (a *app) artistCard(c *ui.Context, ar *netease.ArtistProfile) {
 		}
 		art := ui.Box(c).AspectRatio(1).Radius(999)
 		if hovered {
-			art.Shadow(0, 12, 28, -6, p.cardShade)
+			art.Border(1, p.accent.Alpha(0.55))
 		} else {
-			art.Shadow(0, 2, 8, -2, p.cardShade)
+			art.Border(1, p.hairline)
 		}
 		art.Children(func() { a.coverFill(c, photo, 400, 999) })
 		ui.Text(c, ar.Name).FontSize(13).FontWeight(500).SingleLine().AlignSelf(ui.Center)

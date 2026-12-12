@@ -20,11 +20,11 @@ func TestPrivateMessagesLetGoOfStickers(t *testing.T) {
 
 	still := netease.PrivateSticker{ID: "1", Group: "1", URL: "https://p1.music.126.net/still.png"}
 	moving := netease.PrivateSticker{ID: "2", Group: "1", URL: "https://p1.music.126.net/moving.gif"}
-	a.privateStickerArtwork(still, false)
-	a.privateStickerArtwork(moving, true)
+	a.privateStickerArtwork(still)
+	a.privateStickerArtwork(moving)
 	held := &artwork{used: time.Now(), size: 1000}
 	a.art.add(still.URL, held)
-	a.art.add(moving.URL+"#sticker", &artwork{used: time.Now(), size: 5000})
+	a.art.add(moving.URL, &artwork{used: time.Now(), size: 5000})
 	cover := "https://p1.music.126.net/cover.jpg"
 	a.art.add(cover, &artwork{used: time.Now(), size: 300})
 	before := a.art.size
@@ -40,8 +40,8 @@ func TestPrivateMessagesLetGoOfStickers(t *testing.T) {
 	if _, ok := a.art.art[still.URL]; ok {
 		t.Fatal("a still sticker stayed in the cache")
 	}
-	if _, ok := a.art.art[moving.URL+"#sticker"]; ok {
-		t.Fatal("an animated sticker stayed in the cache")
+	if _, ok := a.art.art[moving.URL]; ok {
+		t.Fatal("a moving sticker stayed in the cache")
 	}
 	if a.art.art[cover] == nil || a.art.size != before-6000 {
 		t.Fatalf("the rest of the cache changed: size %d, want %d", a.art.size, before-6000)

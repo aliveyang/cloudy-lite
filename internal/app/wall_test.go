@@ -72,6 +72,7 @@ func TestWallPlaysTheCoverClicked(t *testing.T) {
 // it shows, not where it would rest: near its edge, which is far from
 // where its row rests.
 func TestWallPlaysTheCoverSwaying(t *testing.T) {
+	t.Skip("Lite keeps the wall still while playing")
 	a, tt := wallApp(t, 300, 0)
 	a.pl.Hold(0) // playing
 	for range 8 {
@@ -96,18 +97,17 @@ func TestWallPlaysTheCoverSwaying(t *testing.T) {
 	t.Fatal("the rows never swayed")
 }
 
-// Thrown, the wall glides on past where the pointer let it go, and stops
-// at its edge rather than leaving it.
-func TestWallGlidesAndStops(t *testing.T) {
+// Let go, the wall stops where the pointer left it, and stays inside its
+// edge.
+func TestWallStopsWhereReleased(t *testing.T) {
 	a, tt := wallApp(t, 300, 0)
 	ws := &a.wallState
 	from := ws.shown.X
 	r := find(t, tt, "歌003")
 	drag(tt, r, -240, 0)
-	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if ws.shown.X > from-480 {
-		t.Errorf("thrown 240 DIPs, the wall went from %v to %v", from, ws.shown.X)
+	if dx := from - ws.shown.X; dx < 239 || dx > 241 {
+		t.Errorf("dragged 240 DIPs, the wall went from %v to %v", from, ws.shown.X)
 	}
 	// Thrown hard the other way, it stops with its first column in view.
 	drag(tt, r, 3000, 0)

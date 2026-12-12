@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/netease"
-	"netease-music-mygo/internal/player"
 )
 
 // scrollEdgeFade changes the alpha of the scrolled content itself. Narrow
@@ -119,7 +118,8 @@ func playPause(c *ui.Context, b ui.Element, playing bool, size float32) {
 	if playing {
 		to = 1
 	}
-	v := b.AnimateTo("playing", to, ui.Animation{Spring: ui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.3}})
+	b.Jump("playing", to)
+	v := to
 	ui.Box(c).Size(size, size).Children(func() {
 		for _, icon := range []struct {
 			svg   *ui.SVG
@@ -142,11 +142,6 @@ func roundButton(c *ui.Context, size float32, color ui.Color, label string) ui.E
 		bg = ui.RGBA(128, 128, 128, 0.14)
 	}
 	b.Background(b.AnimateColor("bg", bg, motionHover))
-	pose := ui.Pose{}
-	if b.Pressed() {
-		pose.Scale = 0.88
-	}
-	b.AnimatePose(pose, ui.Snappy)
 	return b
 }
 
@@ -177,11 +172,6 @@ func pillBase(c *ui.Context, bg, fg ui.Color) ui.Element {
 		fill = bg.Mix(ui.RGB(255, 255, 255), 0.12)
 	}
 	b.Background(b.AnimateColor("bg", fill, motionHover))
-	pose := ui.Pose{}
-	if b.Pressed() {
-		pose.Scale = 0.96
-	}
-	b.AnimatePose(pose, ui.Snappy)
 	return b
 }
 
@@ -270,25 +260,22 @@ func bitmap(art *artwork) *ui.Bitmap {
 	return art.bmp
 }
 
-// backdrop returns the blurred cover of art, nil while it loads.
+// backdrop returns the cover art, nil while it loads: Lite no longer makes
+// a blurred CPU copy for page headers.
 func backdrop(art *artwork) *ui.Bitmap {
 	if art == nil {
 		return nil
 	}
-	return art.backdrop
+	return art.bmp
 }
 
-// artFade is how an artwork fades in over its placeholder.
-var artFade = ui.Animation{Duration: 320 * time.Millisecond}
-
-// artIn returns how far bmp has faded in on el, the element that shows it
-// or its placeholder: over a moment once it loads while el shows, and at
-// once if it was ready as el first showed.
+// artIn returns 1 when bmp is ready, 0 otherwise. Lite shows covers at
+// once, with no crossfade over a placeholder.
 func artIn(el ui.Element, bmp *ui.Bitmap) float32 {
 	if bmp == nil {
 		return el.Jump("art", 0)
 	}
-	return el.AnimateTo("art", 1, artFade)
+	return el.Jump("art", 1)
 }
 
 // artImage fills its parent with bmp, its corners rounded by radius, as
@@ -337,55 +324,6 @@ func greeting(now time.Time) string {
 		return "下午好"
 	default:
 		return "晚上好"
-	}
-}
-
-// bars draws n bars of an equalizer in r, from the levels of what plays,
-// smoothed in st between frames; idle bars rest low.
-type barState struct {
-	h    [player.Bands]float32
-	last time.Time
-}
-
-func (st *barState) step(now time.Time, target [player.Bands]float32, live bool) {
-	dt := float32(now.Sub(st.last).Seconds())
-	if st.last.IsZero() || dt > 0.2 {
-		dt = 0.016
-	}
-	st.last = now
-	for i := range st.h {
-		tg := target[i]
-		if !live {
-			tg = 0
-		}
-		k := float32(18) // rises fast
-		if tg < st.h[i] {
-			k = 6 // falls slowly
-		}
-		st.h[i] += (tg - st.h[i]) * min(1, k*dt)
-	}
-}
-
-// group returns the mean of bands [from, to).
-func (st *barState) group(from, to int) float32 {
-	var s float32
-	for i := from; i < to; i++ {
-		s += st.h[i]
-	}
-	return s / float32(to-from)
-}
-
-func drawBars(p *ui.Painter, r ui.Rect, st *barState, n int, color ui.Color, minH float32) {
-	gap := r.W / float32(n) * 0.38
-	w := (r.W - gap*float32(n-1)) / float32(n)
-	per := player.Bands / n
-	for i := range n {
-		// Shape the response: low bands are loud already.
-		v := st.group(i*per, (i+1)*per)
-		v = v * v * 1.15
-		h := max(minH, min(r.H, r.H*v))
-		x := r.X + float32(i)*(w+gap)
-		p.Fill(ui.Rect{X: x, Y: r.Y + (r.H-h)/2, W: w, H: h}, color, w/2)
 	}
 }
 
@@ -485,31 +423,17 @@ func (a *app) segmentedOf(c *ui.Context, name string, selected *int, segs []segm
 	if pick != nil {
 		parts.Track.OnChange(func() { pick(*selected) })
 	}
-	// Full motion, or full as it was chosen in this very control: the
-	// slide away from it still lifts.
-	liquid := !a.settings.PowerSaver && !a.settings.opaque && (a.motion == motionFull || time.Since(a.mk.fullAt) < 800*time.Millisecond)
-	if a.motion == motionFull {
-		a.mk.fullAt = time.Now()
-	}
-	slide := ui.Animation{Spring: ui.SpringOptions{Duration: 280 * time.Millisecond, Bounce: 0.08}}
-	if liquid {
-		slide = lensSlide
-	}
-	at := parts.Track.AnimateTo("at", float32(*selected), slide)
+	at := float32(*selected)
+	parts.Track.Jump("at", at)
 	n := len(segs)
 	hasSelection := active && *selected >= 0 && *selected < n
 	dark := t.Dark
-	// lift is how far the capsule has risen into a lens of liquid glass,
-	// as it is held or slides to another segment: it falls back as it
-	// lands.
-	var lift float32
-	held := false
 	parts.Track.Height(height).Padding(inset).Radius(999).Background(track).Draw(func(p *ui.Painter, r ui.Rect) {
 		pill := ui.Rect{X: r.X + inset + at*width, Y: r.Y + inset, W: width, H: r.H - 2*inset}
-		if !hasSelection || lift >= 0.999 {
+		if !hasSelection {
 			return
 		}
-		stay, round := 1-lift, pill.H/2
+		stay, round := float32(1), pill.H/2
 		if dark {
 			p.Shadow(pill, round, 0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.28*stay))
 		} else {
@@ -529,9 +453,6 @@ func (a *app) segmentedOf(c *ui.Context, name string, selected *int, segs []segm
 				seg.OnClick(func() { pick(i) })
 			}
 			on := hasSelection && i == *selected
-			if i == *selected && *selected != before {
-				a.mk.segAt = seg.Bounds()
-			}
 			bg := ui.Transparent
 			if seg.Pressed() && !on {
 				bg = press
@@ -551,20 +472,7 @@ func (a *app) segmentedOf(c *ui.Context, name string, selected *int, segs []segm
 				}
 				ui.Text(c, s.label).FontSize(13).FontWeight(weight).TextColor(color).SingleLine()
 			})
-			if on && seg.Pressed() {
-				held = true
-			}
 		}
-		if !liquid {
-			return
-		}
-		lift = lensLift(parts.Track, at, float32(*selected), held)
-		if !hasSelection || lift <= 0.01 {
-			return
-		}
-		// The lens: larger than the capsule, the names under it bent
-		// through it.
-		a.liquidLens(c, "lens", ui.Rect{X: inset + at*width, Y: inset, W: width, H: height - 2*inset}, lift, 0.1, 0.2)
 	})
 	return *selected != before
 }

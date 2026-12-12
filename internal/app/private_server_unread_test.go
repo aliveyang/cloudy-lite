@@ -14,7 +14,6 @@ import (
 // cross-device server zero clears unread, and stale snapshots cannot undo a local read.
 func TestPrivateServerUnread(t *testing.T) {
 	a, fake := privateTestApp(t)
-	a.settings.Motion = "off"
 	first, other := a.dm.contacts[0], a.dm.contacts[1]
 	first.Time, first.Unread, first.UnreadKnown = 120, 3, true
 	other.Time, other.Unread, other.UnreadKnown = 110, 1, true
@@ -162,7 +161,6 @@ func TestPrivateServerUnreadOverlappingHistory(t *testing.T) {
 func TestPrivateServerUnreadBoundaries(t *testing.T) {
 	t.Run("read-before-first-snapshot", func(t *testing.T) {
 		a, fake := privateTestApp(t)
-		a.settings.Motion = "off"
 		first := a.dm.contacts[0]
 		a.dm.contacts, a.dm.chats = nil, nil
 		backend := &privateInboxBackend{fakePrivateMessages: fake, requested: make(chan privateInboxRequest, 2)}
@@ -194,7 +192,6 @@ func TestPrivateServerUnreadBoundaries(t *testing.T) {
 
 	t.Run("unknown-unread-scrolled-up-then-phone-zero", func(t *testing.T) {
 		a, _ := privateTestApp(t)
-		a.settings.Motion = "off"
 		first := a.dm.contacts[0]
 		a.openPrivateMessages(&first.User)
 		t.Cleanup(a.closePrivateMessages)
@@ -244,7 +241,6 @@ func TestPrivateServerUnreadBoundaries(t *testing.T) {
 
 	t.Run("same-ms-new-id-after-local-read", func(t *testing.T) {
 		a, _ := privateTestApp(t)
-		a.settings.Motion = "off"
 		first := a.dm.contacts[0]
 		a.openPrivateMessages(&first.User)
 		t.Cleanup(a.closePrivateMessages)
@@ -298,7 +294,6 @@ func TestPrivateServerUnreadBoundaries(t *testing.T) {
 	// (reporting changed=true), while stale positive and UnreadKnown=false snapshots stay rejected.
 	t.Run("same-ms-positive-then-phone-zero-and-stale-positive", func(t *testing.T) {
 		a, _ := privateTestApp(t)
-		a.settings.Motion = "off"
 		first := a.dm.contacts[0]
 		a.openPrivateMessages(&first.User)
 		t.Cleanup(a.closePrivateMessages)
@@ -376,7 +371,6 @@ func TestPrivateServerUnreadBoundaries(t *testing.T) {
 	// prematurely send a whole-conversation Read ACK before the latest message arrives.
 	t.Run("first-enter-unselected-contact-without-unread-blocks-lagging-read", func(t *testing.T) {
 		a, fake := privateTestApp(t)
-		a.settings.Motion = "off"
 		first, other := a.dm.contacts[0].User, a.dm.contacts[1].User
 		delete(a.dm.chats, other.UserID) // Never opened before.
 		backend := &privateReadBackend{fakePrivateMessages: fake, reads: make(chan int64, 4)}

@@ -19,7 +19,7 @@ func (a *app) privateMessagesPanel(c *ui.Context) {
 		if dismissed {
 			a.requestPrivateClose()
 		}
-		p.admit(c, k, d.open, a.motion)
+		p.admit(d.open)
 		panel.Width(min(940, w-48)).Height(max(h-72, 320)).TextColor(ink.text).Label("私信")
 		a.privateMessagePane(c, panel, func() {
 			if !p.contents {
@@ -80,10 +80,6 @@ func (a *app) privateContacts(c *ui.Context, width float32) {
 		ui.Scroll(c.Key("dm-contact-list")).TrackScroll(&d.listScroll).Grow(1).MinHeight(0).Padding(0, 10, 0, 0).Gap(4).Children(func() {
 			query := strings.ToLower(strings.TrimSpace(d.query))
 			viewport := d.listScroll.Bounds(c)
-			// Elements stay local to this build, never in persistent app state.
-			var entering []ui.Element
-			var contactKeys []privateMessageIdentity
-			var keys []privateMessageIdentity
 			laidOut := viewport.H > 0
 			shown := 0
 			for _, contact := range d.contacts {
@@ -97,21 +93,12 @@ func (a *app) privateContacts(c *ui.Context, width float32) {
 				if !selected && row.Hovered() {
 					row.Background(ink.hover)
 				}
-				key := privateMessageIdentity{id: contact.User.UserID}
-				entering = append(entering, row)
-				contactKeys = append(contactKeys, key)
 				bounds := row.LayoutBounds()
 				laidOut = laidOut && bounds.H > 0
 				inViewport := viewport.H > 0 && bounds.H > 0 && bounds.Y < viewport.Y+viewport.H && bounds.Y+bounds.H > viewport.Y
-				if inViewport {
-					keys = append(keys, key)
-				}
 				row.Children(func() {
 					if selected {
-						pill := ui.Box(c.Key("dm-contact-pill")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(14).PassThrough().Background(ink.hover).Border(0.5, ink.line)
-						if a.motion == motionFull {
-							pill.Transition(ui.ElementTransition{Animation: &motionPane, Match: dmContactPillMatch{}})
-						}
+						ui.Box(c.Key("dm-contact-pill")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(14).PassThrough().Background(ink.hover).Border(0.5, ink.line)
 					}
 					a.privateAvatar(c, contact.User, 38, ink.hover, inViewport)
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
@@ -131,14 +118,6 @@ func (a *app) privateContacts(c *ui.Context, width float32) {
 			}
 			if shown > 0 && !laidOut {
 				c.AnimationFrame() // Measure new rows before looking up their avatars.
-			}
-			a.preparePrivateContactsIn(c, query, keys, laidOut)
-			for i, row := range entering {
-				shown := d.contactsIn.progress(c, contactKeys[i], a.motion)
-				if d.contactsIn.pending && a.motion != motionOff {
-					shown = 0
-				}
-				a.privateEntranceStyle(row, shown, 8)
 			}
 			if d.err != "" {
 				ui.Text(c, d.err).FontSize(12).TextColor(ink.muted).LineHeight(1.4)
@@ -238,21 +217,14 @@ func (a *app) privateChatContent(c *ui.Context, chat *privateChat) {
 	})
 	chat.prepareHistoryRows()
 	entries := chat.historyRows // an inline retry/older action may invalidate the next build
-	a.preparePrivateMessagesIn(c, chat, historyReady)
 	if chat.bottom {
 		chat.history.ScrollToEnd()
 		chat.bottom = false
 	}
 	chat.history.FollowAnimation = nil
-	if a.motion == motionFull {
-		chat.history.FollowAnimation = &privateHistoryFollow
-	}
 	list := ui.List(c.Key(fmt.Sprintf("dm-history-%d", chat.user.UserID)), &chat.history, len(entries)).
 		Label("私信消息列表").Grow(1).MinHeight(0).Gap(12).Padding(4, 0).
 		ItemKey(func(i int) any { return entries[i].key })
-	if a.dm.messagesIn.pending && (len(chat.messages) > 0 || len(chat.outgoing) > 0) {
-		list.Opacity(0) // Measure the tail without flashing the previous viewport.
-	}
 	list.Rows(func(item ui.ListRow) {
 		cc := item.Context
 		entry := entries[item.Index]
@@ -275,19 +247,18 @@ func (a *app) privateChatContent(c *ui.Context, chat *privateChat) {
 		case privateHistoryEnd:
 			ui.Box(cc).Height(1)
 		case privateHistoryOutgoing:
-			a.privateOutgoingRow(cc, entry.outgoing, &chat.history)
+			a.privateOutgoingRow(cc, entry.outgoing)
 		case privateHistoryMessage:
 			msg := chat.messages[entry.message].WithContentCache()
 			chat.messages[entry.message] = msg
 			own := msg.From.UserID == a.profile.UserID
 			row := ui.Row(cc.Key(entry.key.message)).AlignItems(ui.Start)
-			a.privateMessageMotion(cc, row, chat, msg)
 			row.Children(func() {
 				if own {
 					ui.Box(cc).Grow(1)
 				}
 				if sticker := msg.Content().Sticker; sticker != nil {
-					a.privateStickerImage(cc, *sticker, 112, true)
+					a.privateStickerImage(cc, *sticker, 112)
 				} else {
 					a.privateMessageBubble(cc, msg, own)
 				}

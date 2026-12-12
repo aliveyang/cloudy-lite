@@ -125,8 +125,9 @@ func TestHolderOf(t *testing.T) {
 		names []string
 		want  string
 	}{
-		{[]string{"explorer.exe", "Cloudy.exe"}, "另一个 Cloudy"},
-		{[]string{"cloudmusic.exe", "Cloudy Test.exe"}, "另一个 Cloudy"},
+		{[]string{"explorer.exe", "Cloudy.exe"}, "另一个 Cloudy Lite"},
+		{[]string{"cloudmusic.exe", "Cloudy Lite.exe"}, "另一个 Cloudy Lite"},
+		{[]string{"cloudy-lite.exe"}, "另一个 Cloudy Lite"},
 		{[]string{"cloudmusic.exe", "cloudy-dev-mcp.exe"}, "网易云音乐"},
 		{[]string{"cloudy-dev-mcp.exe", "wpscloudsvr.exe"}, ""},
 	} {
@@ -191,7 +192,7 @@ func TestShortcutRowsFrames(t *testing.T) {
 				}
 				if !off {
 					a.keys.taken = map[string]bool{"volume-up": true, "volume-down": true, "show": true}
-					a.keys.holder = "另一个 Cloudy"
+					a.keys.holder = "另一个 Cloudy Lite"
 				}
 				a.openSettingsAt(settingsSystem)
 				tt := ui.NewTester(a.view, size.w, size.h)

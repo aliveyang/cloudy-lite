@@ -13,20 +13,6 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// Under the cover background the page is translucent: the floating bars'
-// glass takes what shows through as translucent, not as black.
-func TestFloatGlassUnderCoverBackground(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	if !a.floatGlass(false).translucent {
-		t.Error("the bar's glass reads the cover background as opaque")
-	}
-	a.settings.SidebarGlass, a.settings.MainGlass = false, false
-	if a.floatGlass(false).translucent {
-		t.Error("over the plain page, the bar's glass is translucent")
-	}
-}
-
 // A long menu, as of many playlists, keeps in the window and scrolls.
 func TestLongMenuKeepsInWindow(t *testing.T) {
 	group := make([]menuAction, 60)

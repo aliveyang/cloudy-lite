@@ -72,9 +72,6 @@ func TestPrivateOutgoingInteraction(t *testing.T) {
 	}
 	tt.Advance(80 * time.Millisecond)
 	save("02-rise-80ms")
-	if !tt.FramePending() {
-		t.Fatal("unfinished local entrance stopped drawing")
-	}
 	tt.Advance(200 * time.Millisecond)
 	save("03-normal")
 	if _, ok := tt.Find("发送失败说明"); ok {
@@ -87,15 +84,11 @@ func TestPrivateOutgoingInteraction(t *testing.T) {
 	}
 	a.privateSendAnswered(a.accountGen, a.dm.epoch, 90002, out.key, context.DeadlineExceeded)
 	tt.Frame()
-	if out.failedAt != tt.Now() || out.at != at {
-		t.Fatal("failure restarted send animation or lacks transition clock")
+	if !out.failed || out.at != at {
+		t.Fatal("failure did not apply at once or moved the send clock")
 	}
-	failedAt := out.failedAt
 	tt.Advance(80 * time.Millisecond)
 	save("04-failure-enter-80ms")
-	if !tt.FramePending() {
-		t.Fatal("failure transition stopped drawing")
-	}
 	tt.Advance(200 * time.Millisecond)
 	save("05-failure-stable")
 	icon, iconOK := tt.Find("发送失败说明")
@@ -106,8 +99,8 @@ func TestPrivateOutgoingInteraction(t *testing.T) {
 		t.Fatalf("failure layout clipped or misplaced: text=%+v icon=%+v caption=%+v viewport=%+v", text, icon, caption, viewport)
 	}
 	tt.Frame()
-	if out.failedAt != failedAt || out.at != at {
-		t.Fatal("reconstruction replayed failure/send entrance")
+	if out.at != at {
+		t.Fatal("reconstruction moved the send clock")
 	}
 	if err := tt.Click("发送失败说明"); err != nil {
 		t.Fatal(err)
@@ -125,7 +118,7 @@ func TestPrivateOutgoingInteraction(t *testing.T) {
 	tt.Frame()
 	tt.Advance(60 * time.Millisecond)
 	save("06-confirmed-fading-60ms")
-	if out.failed || out.confirmed == nil || out.clearedAt.IsZero() || out.at != at {
+	if out.failed || out.confirmed == nil || out.at != at {
 		t.Fatal("late confirmation restarted/discarded local presentation")
 	}
 	tt.Advance(120 * time.Millisecond)
@@ -173,7 +166,7 @@ func TestPrivateOutgoingInteraction(t *testing.T) {
 	if _, ok := tt.Find("发送失败说明"); !ok {
 		t.Fatal("ReduceMotion delayed failure")
 	}
-	if out.failedAt != tt.Now() || !out.failed {
+	if !out.failed {
 		t.Fatal("immediate failure state lost")
 	}
 	chat.draft = "合成下一条"
@@ -275,7 +268,6 @@ func TestPrivateOutgoingMultipleAndClose(t *testing.T) {
 // A local tail entry and later failure/confirmation keep long-history virtualization and a reader's native anchor.
 func TestPrivateOutgoingVirtualAnchor(t *testing.T) {
 	a, backend := privateTestApp(t)
-	a.settings.Motion = "off"
 	a.openPrivateMessages(nil)
 	a.selectPrivateChat(a.dm.contacts[0].User)
 	chat := a.dm.chats[90002]

@@ -45,9 +45,6 @@ func (a *app) lyricDownloadDialog(c *ui.Context) {
 		reveal := func(key string, shown bool, height float32, build func() ui.Element) {
 			group := ui.Column(c.Key(key)).Shrink(0).Clip()
 			k := b2f(shown)
-			if a.motion > motionOff {
-				k = clamp01(group.AnimateTo("expanded", k, motionPane))
-			}
 			if shown || k > 0 {
 				group.Disabled(!shown).Children(func() {
 					content := build().Margin(18, 0, 0, 0).Shrink(0)

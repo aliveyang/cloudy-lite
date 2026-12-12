@@ -68,8 +68,6 @@ type supportState struct {
 	shown   bool // the code is uncovered: each visit asks for it again
 	name    int  // the seat whose name, cut short in its row, shows whole
 	hall    int  // the hall the whole wall shows; 0, the one open now
-	slide   int  // the hall just picked there: -1 from the left, 1 from the right
-	arrival supportArrival
 	avatars supportAvatars
 	counts  supportCounts
 }

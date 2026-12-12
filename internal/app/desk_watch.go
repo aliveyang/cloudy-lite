@@ -44,7 +44,6 @@ type deskState struct {
 	moreWin   *mygo.Window
 	moreShut  time.Time
 	more      deskMore
-	swap      deskSwap // the lying line changing (desk_options.go)
 
 	// gpu is whether the lyrics paint on the GPU, as last painted, once
 	// gpuKnown: a line sliding fades as one there (deskFadeAsOne).
@@ -60,7 +59,7 @@ func (a *app) watchDesk() {
 	stop := make(chan struct{})
 	a.desk.stop = stop
 	go func() {
-		t := time.NewTicker(120 * time.Millisecond)
+		t := time.NewTicker(500 * time.Millisecond)
 		defer t.Stop()
 		for {
 			select {
@@ -111,7 +110,7 @@ func (a *app) deskTick() {
 			a.applyDeskLyrics()
 		}
 	}
-	if !s.DeskDown && w.IsVisible() && a.deskFly.win == nil {
+	if !s.DeskDown && w.IsVisible() {
 		// Left on the taskbar, over it, as it comes over them (#360): the
 		// unlock button first, for the lyrics to go under it.
 		if u := a.desk.unlockWin; u != nil && u.IsVisible() {
@@ -119,7 +118,7 @@ func (a *app) deskTick() {
 		}
 		keepOverTaskbar(w.NativeHandle())
 	}
-	if !w.IsVisible() || !s.DeskLock || a.deskFly.win != nil {
+	if !w.IsVisible() || !s.DeskLock {
 		a.desk.near = false
 		a.showDeskUnlock(false)
 		if w.IsVisible() && !s.DeskLock {
@@ -204,9 +203,6 @@ const deskHitPad = 12
 // dragged, or its tools pressed. Off a clock, as the locked lyrics' unlock
 // button is: the window hears nothing of the pointer while it lets it by.
 func (a *app) deskPassAround(w *mygo.Window) {
-	if a.deskFly.win != nil {
-		return // the flight has the window let it through, or not
-	}
 	live := a.desk.bodyAt
 	if live.W <= 0 {
 		return // not laid out yet

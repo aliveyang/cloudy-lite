@@ -1,8 +1,6 @@
 package app
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/netease"
@@ -40,11 +38,6 @@ func (a *app) playlistFilterMenu(c *ui.Context) {
 	ui.ScrollHorizontal(c.Key("playlist-filters")).Height(38).Shrink(0).Margin(0, 0, 18, 0).Children(func() {
 		row := ui.Row(c).Height(34).Gap(8).AlignItems(ui.Center)
 		x, width, height := a.playlistPill.X, a.playlistPill.W, a.playlistPill.H
-		if a.motion == motionFull {
-			move := ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond}}
-			x = row.AnimateTo("pill-x", x, move)
-			width = row.AnimateTo("pill-width", width, move)
-		}
 		tint := ui.RGBA(255, 255, 255, 0.82)
 		if p.dark {
 			tint = ui.RGBA(255, 255, 255, 0.16)

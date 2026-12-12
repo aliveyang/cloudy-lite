@@ -69,7 +69,6 @@ func (a *app) fullScreenButton(c *ui.Context, shown bool) {
 		// the tab showing (#111, whose pure music had no way there).
 		gear := iconButton(c.Key("np-settings"), iconSettings, 18, white.Alpha(0.7), "设置")
 		if gear.Clicked() {
-			a.growFrom("settings", gear, 14)
 			a.openSettingsAt(a.npSettingsAt())
 			a.settingsView.fromNp = true
 		}
@@ -78,7 +77,6 @@ func (a *app) fullScreenButton(c *ui.Context, shown bool) {
 		// Under the full screen button, left of the settings.
 		ui.Row(c.Key("full-hint")).Absolute().Top(topBar(c)-2).Right(right-8+npTopButton+npTopGap).Height(30).PaddingX(12).Radius(999).AlignItems(ui.Center).
 			Background(ui.RGBA(0, 0, 0, 0.55)).Border(0.5, white.Alpha(0.16)).PassThrough().
-			Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Y: -6}, Exit: &ui.Motion{Y: -6}}).
 			Children(func() {
 				ui.Text(c, "按 F11 全屏，Esc 退出").FontSize(12.5).TextColor(white.Alpha(0.92)).SingleLine()
 			})
@@ -128,7 +126,7 @@ func (a *app) keepNpGear(tab settingsCategory) {
 
 func npSettingsFor(pane int) settingsCategory {
 	switch pane {
-	case paneLyrics, paneStage:
+	case paneLyrics:
 		return settingsLyrics
 	}
 	return settingsNowPlaying

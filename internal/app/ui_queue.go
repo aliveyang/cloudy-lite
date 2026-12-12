@@ -42,26 +42,6 @@ func (a *app) queueRows(c *ui.Context, list *ui.ListState, at *int, look queueLo
 	list.Key = func(row int) any { return queue[order[row]].ID }
 	// Dragged, the rows move in the play order; the song playing plays on.
 	list.Reorder = func(rows []int, to int) { pl.Reorder(rows, to) }
-	// Taken out, a song's row leaves where it was as those after it close
-	// up (list_leave.go): the rows of the list are the songs and those.
-	leaving := a.leavingRows(c, "queue")
-	if len(leaving) > 0 {
-		list.Key = func(row int) any { return leaveKeyOf(leaving, row, func(r int) any { return queue[order[r]].ID }) }
-		list.Reorder = func(rows []int, to int) {
-			var songs []int
-			for _, row := range rows {
-				if r, l := leaveRow(leaving, row); l == nil {
-					songs = append(songs, r)
-				}
-			}
-			at, _ := leaveRow(leaving, to)
-			if at < 0 {
-				at, _ = leaveRow(leaving, to+1)
-			}
-			pl.Reorder(songs, max(at, 0))
-		}
-	}
-	now := c.Now()
 	// Taken out as the queue is built next: the player changes the order
 	// in place, which the rows after it read still as this one is.
 	remove := func(r int) {
@@ -98,19 +78,11 @@ func (a *app) queueRows(c *ui.Context, list *ui.ListState, at *int, look queueLo
 		})
 		a.queueAddDrawer(c, look)
 	}
-	ui.List(c.Key("queue"), list, len(order)+len(leaving), func(n int) {
-		r, gone := leaveRow(leaving, n)
-		if gone != nil {
-			a.leaveGhost(c, leaving, gone, 2)
-			return
-		}
+	ui.List(c.Key("queue"), list, len(order), func(r int) {
 		i := order[r]
 		tr := &queue[i]
 		playing := r == cur
 		row := ui.ButtonBase(c.Key(tr.ID)).Height(rowH).PaddingX(10).Gap(14).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
-		if y := a.leaveShift(leaving, r, 2, now); y > 0 {
-			row.Translate(0, y)
-		}
 		a.contextMenu(row, look.dark, func() [][]menuAction {
 			acts := a.songActions(tr, 0)
 			if !playing {
@@ -178,16 +150,14 @@ func (a *app) queueButton(c *ui.Context, color ui.Color, size float32) {
 		switch {
 		case q.open:
 			q.open = false
-		case !a.growJustShut("queue"):
+		case !a.panelJustShut("queue"):
 			q.open = true
 		}
 	}
 	if !q.open {
 		q.at = -1
 	}
-	// It grows out of its button, up and to the left, and goes back into it.
-	k := a.growK(c, "queue", q.open, growOpen)
-	if !q.open && k <= growGone {
+	if !q.open {
 		return
 	}
 	r := b.Bounds()
@@ -198,8 +168,8 @@ func (a *app) queueButton(c *ui.Context, color ui.Color, size float32) {
 	h := max(240, min(600, a.winHeight(c)-160))
 	full := ui.Rect{X: r.X + r.W - 400, Y: r.Y - 12 - h, W: 400, H: h}
 	ui.Overlay(c, func() {
-		spec := growSpec{key: "queue", k: k, open: q.open, from: r, fromRadius: min(r.H/2, 14), full: full, radius: 20}
-		shape, _ := a.growPane(c, spec, func(panel ui.Element) {
+		spec := overlayPaneSpec{key: "queue", full: full, radius: 20}
+		shape, _ := a.overlayPane(c, spec, func(panel ui.Element) {
 			panel.Padding(10, 8, 0, 8).TextColor(ink.text).Label("播放列表")
 			panel.Children(func() {
 				ui.Row(c).PaddingX(10).Height(30).AlignItems(ui.Center).Children(func() {
@@ -222,7 +192,7 @@ func (a *app) queueButton(c *ui.Context, color ui.Color, size float32) {
 		// the menu closes first, and the pane stays for what it chose.
 		if q.open && ((shape.PressedOutside() && !a.menu.open) || shape.OverlayShortcut(0, ui.KeyEscape)) {
 			q.open = false
-			a.growShut("queue")
+			a.shutPanel("queue")
 		}
 	})
 }
@@ -252,7 +222,7 @@ func (a *app) queueEmpty(c *ui.Context, ink paneInk) {
 				if b.Hovered() {
 					bg = ink.hover
 				}
-				b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond}))
+				b.Background(b.AnimateColor("bg", bg, motionHover))
 				loading := a.loadingPl[id]
 				b.Children(func() {
 					ui.Box(c).Size(38, 38).Radius(8).Shrink(0).Children(func() { a.coverFill(c, pl.Cover(), 120, 8) })
@@ -264,7 +234,11 @@ func (a *app) queueEmpty(c *ui.Context, ink paneInk) {
 						}
 						ui.Text(c, sub).FontSize(12).TextColor(ink.muted).SingleLine()
 					})
-					ui.Icon(c, iconPlay).Size(14, 14).TextColor(ink.muted.Alpha(b.AnimateTo("play", b2f(b.Hovered()), ui.Snappy))).Shrink(0)
+					playInk := ink.muted
+					if b.Hovered() {
+						playInk = ink.text
+					}
+					ui.Icon(c, iconPlay).Size(14, 14).TextColor(playInk).Shrink(0)
 				})
 				if b.Clicked() {
 					a.loadPlaylist(id, true)
@@ -309,7 +283,7 @@ func (a *app) queueAddDrawer(c *ui.Context, look queueLook) {
 				if b.Hovered() {
 					bg = look.hover
 				}
-				b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond})).TextColor(look.text)
+				b.Background(b.AnimateColor("bg", bg, motionHover)).TextColor(look.text)
 				b.Children(func() {
 					ui.Box(c).Size(28, 28).Radius(8).Shrink(0).Children(func() { a.coverFill(c, pl.Cover(), 80, 8) })
 					ui.Text(c, name).FontSize(13.5).SingleLine().Shrink(1).MinWidth(0)
@@ -371,12 +345,9 @@ func (a *app) takeOutOfQueue(now time.Time, rowH float32, look queueLook, coverS
 		order, _ := pl.PlayOrder()
 		q := pl.Queue()
 		at := slices.IndexFunc(order, func(i int) bool { return q[i].ID == gone.ID && q[i].ProgramID == gone.ProgramID })
-		if at < 0 || !pl.RemoveAt(at) {
-			continue
+		if at >= 0 {
+			pl.RemoveAt(at)
 		}
-		a.rowsLeave("queue", now, rowGone{index: at, h: rowH, key: gone.ID, draw: func(c *ui.Context) {
-			a.queueGhost(c, &gone, look, rowH, coverSize)
-		}})
 	}
 	a.queueTakeOut = a.queueTakeOut[:0]
 }

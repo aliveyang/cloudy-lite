@@ -16,7 +16,7 @@ func newTestApp() *app {
 		playlists: map[int64]*netease.Playlist{}, loadingPl: map[int64]bool{}, plErr: map[int64]string{},
 		artists: map[int64]*artistData{}, albums: map[int64]*albumData{}, users: map[int64]*userData{},
 		podcasts: map[int64]*podcastData{}, podcastTab: &podcastTab{}, searches: map[route]*searchData{},
-		lyricAt: -1, queueAt: -1, splashed: true,
+		lyricAt: -1, queueAt: -1,
 		// The F11 bubble showed long ago, not to count in what tests see.
 		fullHintAt: time.Unix(1, 0),
 	}

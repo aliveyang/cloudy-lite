@@ -8,10 +8,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/netease"
-	"netease-music-mygo/internal/player"
 )
 
-const pagePad = 40
+const (
+	pagePad  = 40
+	songRowH = 54
+)
 
 // columns returns how many cards of at least min DIPs fit across the page.
 func (a *app) columns(c *ui.Context, min float32) int {
@@ -152,21 +154,10 @@ func (a *app) coverCardOf(c *ui.Context, name, cover string, playCount float64, 
 	// From the top: a grid stretches the cards of a row as tall as the
 	// tallest, whose name or line under it takes two lines.
 	card := ui.ButtonBase(c).Column().Gap(10).AlignItems(ui.Stretch).Justify(ui.Start).FocusRing(false).Label(name)
-	a.cardIn(card, 0)
 	hovered := card.Hovered() || a.menuHeld(card)
-	var artAt ui.Rect
 	card.Children(func() {
 		art := ui.Box(c).AspectRatio(1).Radius(14)
-		artAt = art.Bounds()
-		a.landBack(c, art, cover)
-		lift := ui.Pose{}
-		if hovered {
-			lift = ui.Pose{Y: -5, Scale: 1.015}
-			art.Shadow(0, 12, 28, -6, p.cardShade)
-		} else {
-			art.Shadow(0, 2, 8, -2, p.cardShade)
-		}
-		art.AnimatePose(a.pressedLift(card, lift), motionPress)
+		art.Shadow(0, 2, 8, -2, p.cardShade)
 		art.Children(func() {
 			a.coverFill(c, cover, 400, 14)
 			if playCount > 0 {
@@ -184,9 +175,6 @@ func (a *app) coverCardOf(c *ui.Context, name, cover string, playCount float64, 
 		}
 	})
 	clicked := card.Clicked()
-	if clicked {
-		a.flyFrom(c, cover, artAt, 14)
-	}
 	return card, clicked
 }
 
@@ -228,16 +216,11 @@ func (a *app) coverPlay(c *ui.Context, shown bool, size float32, label string, r
 	scale := size / 38
 	b := ui.ButtonBase(c).Size(size, size).Radius(999).Center().
 		TextColor(ui.RGB(255, 255, 255)).Label(label).FocusRing(false).
-		Shadow(0, 4*scale, 12*scale, 0, ui.RGBA(0, 0, 0, 0.3))
+		Border(1, ui.RGB(255, 255, 255).Alpha(0.18))
 	b.Background(a.pal.accent)
-	pose := ui.Pose{Fade: 1, Scale: 0.8, Y: 6 * scale}
-	if shown || b.Hovered() || (revealOnFocus && b.FocusVisible()) {
-		pose = ui.Pose{Scale: 1}
-		if b.Hovered() {
-			pose.Scale = 1.08
-		}
+	if !shown && !b.Hovered() && !(revealOnFocus && b.FocusVisible()) {
+		b.Opacity(0)
 	}
-	b.AnimatePose(pose, ui.Snappy)
 	b.Children(func() { ui.Icon(c, iconPlay).Size(15*scale, 15*scale).Margin(0, 0, 0, 2*scale) })
 	return b
 }
@@ -252,12 +235,8 @@ func (a *app) chartCard(c *ui.Context, pl *netease.Playlist) {
 		bg = p.press
 	}
 	card.Background(card.AnimateColor("bg", bg, motionHover))
-	a.cardIn(card, 0.98)
-	var artAt ui.Rect
 	card.Children(func() {
 		art := ui.Box(c).Size(84, 84).Radius(8).Shadow(0, 3, 10, -2, p.cardShade)
-		artAt = art.Bounds()
-		a.landBack(c, art, pl.Cover())
 		art.Children(func() { a.coverFill(c, pl.Cover(), 200, 8) })
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
@@ -276,7 +255,6 @@ func (a *app) chartCard(c *ui.Context, pl *netease.Playlist) {
 		})
 	})
 	if card.Clicked() {
-		a.flyFrom(c, pl.Cover(), artAt, 8)
 		a.open(route{page: pagePlaylist, id: pl.ID})
 	}
 }
@@ -302,7 +280,6 @@ func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
 	head.Children(func() {
 		a.headCover(c, pl.Cover())
 		info := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8)
-		a.loadedIn(info, 0)
 		info.Children(func() {
 			kind := "歌单"
 			if pl.UpdateFreq != "" {
@@ -336,7 +313,6 @@ func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
 				// that do without their words do.
 				tight := playlistTight(a.pageWidth(c))
 				buttons, fit := a.headRow(c, a.pageWidth(c), tight)
-				a.loadedIn(buttons, 2)
 				buttons.Children(func() {
 					// Left midway, it goes on from there (#145).
 					if i, at, ok := a.resumeAt(pl); ok {
@@ -443,10 +419,6 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 	// Sorted by album, the albums may show as a grid of covers in place of
 	// the songs, under the same header (ui_album_grid.go).
 	grid := a.albumGridShown() && len(groups) > 1
-	a.listOpened(c, items, grid)
-	// Songs gone since the frame before leave where they were (track_leave.go).
-	leaving := a.trackRowsLeaving(c, tracks, items, grid)
-	a.tracksLeaving = len(leaving) > 0
 	cols, lines := 1, 0
 	if grid {
 		cols = a.columns(c, 156)
@@ -454,52 +426,16 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 		lines = (len(groups) + cols - 1) / cols
 		rows = 1 + lines + len(footer)
 	}
-	// Stable song identities let a row carry its animation to a new slot.
-	// Keep the viewport offset while neighboring rows close a removed gap.
-	likedRows := !grid && a.route.page == pagePlaylist && a.isLikedPlaylist(a.route.id)
-	// Songs of their own playlist are dragged to where they should be.
-	own := a.orderable(tracks)
-	if grid || len(groups) > 0 {
-		own = nil
-	}
 	a.trackList.Reorder, a.trackList.Fixed, a.trackList.Lift = nil, nil, false
-	if own != nil {
-		a.trackList.Reorder = func([]int, int) { a.dropSongs(own) }
-		a.trackList.Lift = true
-		a.trackList.Fixed = func(row int) bool { return row == 0 || row > len(items) }
-	}
-	d := &a.songDrag
-	_, h := c.Size()
-	a.followSongDrag(own, h-listBottom)
-	moveRows := likedRows || own != nil
-	var positions []float32
-	if moveRows {
-		positions = a.movingTrackRows(tracks, items, groups, rows)
-		// A song dragged away must not take what shows along.
-		a.trackList.KeepOffset = likedRows && !d.on && time.Since(d.settleAt) > time.Second
-	} else {
-		a.trackList.Key = nil
-		a.trackList.KeepOffset = false
-		a.trackLayout = trackRowLayout{}
-	}
-	// The columns of a song's row, the at-th, which its card shows too as it
-	// is dragged.
-	ordering := own != nil && a.ordering(own.ID)
+	a.trackList.Key = nil
+	a.trackList.KeepOffset = false
 	// What can be done with a song, in its row as it is looked at (#245).
-	actsFit := !batch && !ordering && rowActsFit(a.pageWidth(c))
+	actsFit := !batch && rowActsFit(a.pageWidth(c))
 	cells := func(c *ui.Context, row ui.Element, tr *netease.Track, at int, hovered bool) {
 		playing := cur != nil && cur.ID == tr.ID
 		selected := batch && a.batch.selected[tr.ID]
 		length, faint := clock(tr.Length()), p.faint
-		if d.moving() && tr.ID == d.id && len(d.ids) > 1 {
-			// How many its card stands for.
-			length, faint = fmt.Sprintf("%d 首", len(d.ids)), p.accent
-		}
 		ui.Box(c).Width(26).Center().Children(func() {
-			if ordering && !selected && !hovered {
-				ui.Textf(c, "%d", at+1).FontSize(13).FontFeatures("tnum").TextColor(p.faint)
-				return
-			}
 			if batch {
 				a.batchCheck(c, selected)
 				return
@@ -511,11 +447,7 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 			a.indexOrPlay(c, row, at+1, hovered && tr.Playable(), p.text, p.faint)
 		})
 		if covers {
-			grown := float32(1)
-			if hovered {
-				grown = 1.08
-			}
-			a.trackCover(c, tr, 96, 38, 8).AnimatePose(ui.Pose{Scale: grown}, ui.Snappy)
+			a.trackCover(c, tr, 96, 38, 8)
 		}
 		ui.Column(c).Grow(3).Basis(0).MinWidth(0).Gap(3).Children(func() {
 			name := p.text
@@ -559,10 +491,6 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 				shade = p.text.Alpha(0.85)
 			}
 			album := ui.RichText(c.Key("album-column")).Grow(2).Basis(0).MinWidth(0).FontSize(12.5).TextColor(shade).SingleLine()
-			if a.motion != motionOff {
-				// Coming and going as the drawer takes its room.
-				album.Transition(ui.ElementTransition{Animation: &motionFade, Colors: true, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
-			}
 			album.Children(func() {
 				if batch || tr.Album.ID == 0 {
 					ui.Text(c, tr.Album.Name)
@@ -582,15 +510,11 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 			})
 		}
 		ui.Text(c, length).FontSize(12.5).FontFeatures("tnum").TextColor(faint).Width(44).TextAlign(ui.End)
-		if ordering {
-			songGrip(c, p, hovered || d.moving() && tr.ID == d.id)
-		}
 	}
 	rowAt := func(i int) {
 		if i == 0 {
 			// An album opening or closing: the head comes in with the rows.
 			head := ui.Column(c.Key(listView{album: a.plView.album}))
-			a.albumHeadIn(c, head)
 			head.Children(func() {
 				a.startMark(c)
 				header(c)
@@ -614,26 +538,12 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 		playing := cur != nil && cur.ID == tr.ID
 		selected := batch && a.batch.selected[tr.ID]
 		row := ui.ButtonBase(c.Key(tr.ID)).Height(54).PaddingX(12).Gap(14).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
-		shift := float32(0)
-		if moveRows {
-			shift = a.trackRowShift(row, positions[slot], float32(d.part(i)*songRowH))
-		}
-		if own != nil {
-			d.noteRow(row, i)
-		}
 		if !batch {
 			a.songContext(row, tr, pid)
 		}
-		hovered := row.Hovered() && !d.on
-		switch {
-		case d.moving():
-			row.Cursor(ui.CursorGrabbing)
-		case ordering:
-			row.Cursor(ui.CursorGrab)
-		}
+		hovered := row.Hovered()
 		// Its menu open, the row keeps its hover, as on macOS.
 		held := hovered || a.menuHeld(row) || a.rowActsHeld(tr)
-		a.trackRowBuilt(tr, held)
 		bg := ui.Transparent
 		switch {
 		case selected:
@@ -648,32 +558,11 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 		}
 		row.Background(row.AnimateColor("bg", bg, motionHover))
 		if playing && !batch {
-			a.rowGlow(row)
 		}
-		shown := a.rowIn(c, i)
-		if shown < 1 {
-			shift += 10 * (1 - shown)
-		}
-		row.Translate(0, shift)
 		if !tr.Playable() {
-			shown *= 0.42
+			row.Opacity(0.42)
 		}
-		if own != nil {
-			along := b2f(d.goesAlong(tr.ID))
-			if a.motion != motionOff {
-				along = row.AnimateTo("along", along, motionHover)
-			}
-			shown *= 1 - 0.65*along
-		}
-		if d.on && own != nil && tr.ID == d.id {
-			// Its card shows it.
-			shown = 0
-		}
-		if shown < 1 {
-			row.Opacity(shown)
-		}
-		a.pressPose(row, 0.99)
-		row.Children(func() { cells(c, row, tr, i+d.part(i), hovered) })
+		row.Children(func() { cells(c, row, tr, i, hovered) })
 		if row.Clicked() {
 			switch {
 			case batch:
@@ -705,39 +594,12 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 		a.trackList.ScrollTo(r, ui.Start)
 		a.keepRow = 0
 	}
-	// The header stays as the rows under it switch between the songs and
-	// the grid, those coming sliding in from the side of their button.
-	// A song leaving shows as it was, among the rows (list_leave.go).
-	for _, l := range leaving {
-		g := l.item.(trackGhost)
-		l.draw = func(c *ui.Context) {
-			bg := ui.Transparent
-			if g.held {
-				bg = p.hover
-			}
-			row := ui.Row(c).Height(songRowH).PaddingX(12).Gap(14).Radius(14).AlignItems(ui.Center).Background(bg)
-			row.Children(func() { cells(c, row, &g.track, g.at, g.held) })
-		}
-	}
-	if k := a.trackList.Key; k != nil && len(leaving) > 0 {
-		a.trackList.Key = func(n int) any { return leaveKeyOf(leaving, n, k) }
-	}
-	now := c.Now()
-	list := ui.List(c.Key(a.route), &a.trackList, rows+len(leaving), func(n int) {
-		i, gone := leaveRow(leaving, n)
-		if gone != nil {
-			a.leaveGhost(c, leaving, gone, 0)
-			return
-		}
+	list := ui.List(c.Key(a.route), &a.trackList, rows, func(i int) {
 		if i == 0 {
 			rowAt(0)
 			return
 		}
 		view := ui.Column(c.Key(listView{grid, a.plView.album}))
-		if y := a.leaveShift(leaving, i, 0, now); y > 0 {
-			view.Translate(0, y)
-		}
-		a.slideIn(c, view, grid)
 		view.Children(func() {
 			if !grid {
 				rowAt(i)
@@ -761,19 +623,6 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 	}
 	a.listBox = list.LayoutBounds()
 	a.listFloats(c, listBottom, grid)
-	a.orderGlides(c, top)
-	a.songCard(c, own, top, h-listBottom, func(c *ui.Context, card ui.Element, tr *netease.Track, at int, lift float32) {
-		// The row it comes to be, chosen or playing, shows as its pane goes.
-		rest := float32(0)
-		switch {
-		case batch && a.batch.selected[tr.ID]:
-			rest = 0.14
-		case cur != nil && cur.ID == tr.ID:
-			rest = 0.09
-		}
-		ui.Row(c.Key("cells")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PaddingX(12).Gap(14).AlignItems(ui.Center).
-			Radius(14).Background(p.accent.Alpha(rest * (1 - lift))).Children(func() { cells(c, card, tr, at, false) })
-	})
 }
 
 // listView keys the rows of a list apart as songs or as a grid of albums,
@@ -783,15 +632,10 @@ type listView struct {
 	album string // the album opened (ui_album_open.go), or ""
 }
 
-// nowPlayingBars dance in the row of the track playing.
+// nowPlayingBars marks the row of the track playing with a static icon:
+// Lite does not read audio levels or animate the row.
 func (a *app) nowPlayingBars(c *ui.Context) {
-	color := a.pal.accent
-	ui.Box(c).Size(16, 14).Draw(func(p *ui.Painter, r ui.Rect) {
-		lv, live := a.pl.Levels()
-		a.rowBars.step(p.Now(), lv, live)
-		drawBars(p, r, &a.rowBars, 4, color, 2.5)
-		if live || a.rowBars.group(0, player.Bands) > 0.01 {
-			p.AnimationFrame()
-		}
+	ui.Box(c).Size(16, 14).Center().Children(func() {
+		ui.Icon(c, iconPlay).Size(11, 11).TextColor(a.pal.accent)
 	})
 }

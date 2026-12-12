@@ -11,7 +11,6 @@ import (
 // A cold long history builds visible rows, keeps date keys and holds the reader while older pages prepend.
 func TestPrivateVirtualHistory(t *testing.T) {
 	a, _ := privateTestApp(t)
-	a.settings.Motion = "off"
 	a.openPrivateMessages(nil)
 	a.selectPrivateChat(a.dm.contacts[0].User)
 	chat := a.dm.chats[90002]
@@ -75,7 +74,6 @@ func TestPrivateVirtualHistory(t *testing.T) {
 	loadPrivateMediaDetail = func(kind string, id int64) (netease.PrivateMessageMedia, error) {
 		return netease.PrivateMessageMedia{Kind: kind, ID: id, Title: "离线合成详情"}, nil
 	}
-	b.settings.Motion = "off"
 	b.openPrivateMessages(nil)
 	b.selectPrivateChat(b.dm.contacts[0].User)
 	c := b.dm.chats[90002]

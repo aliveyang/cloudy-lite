@@ -306,26 +306,6 @@ func TestTogetherLength(t *testing.T) {
 	}
 }
 
-// A drop arrives where it goes without passing it, and a step a few points
-// long, as playing moves it, is taken at once.
-func TestDropFollowArrivesWithoutOvershoot(t *testing.T) {
-	for _, k := range []float32{dropThemStiffness, dropMeStiffness} {
-		x, v := float32(0), float32(0)
-		for range 120 {
-			x, v = dropFollow(x, v, 200, k, 1.0/120)
-			if x > 200.001 {
-				t.Fatalf("stiffness %v: went past to %v", k, x)
-			}
-		}
-		if x != 200 {
-			t.Fatalf("stiffness %v: at %v after a second, want 200", k, x)
-		}
-	}
-	if x, v := dropFollow(50, 0, 51.5, dropMeStiffness, 1.0/60); x != 51.5 || v != 0 {
-		t.Fatalf("a small step glided: %v, %v", x, v)
-	}
-}
-
 // With NM_FRAMES set, saves the panel of 一起听 in each of its states, the
 // bar and Now Playing in a room, light and dark.
 func TestTogetherFrames(t *testing.T) {

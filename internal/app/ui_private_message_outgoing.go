@@ -1,72 +1,21 @@
 package app
 
-import (
-	"time"
-
-	"github.com/egoist/mygo/ui"
-)
+import "github.com/egoist/mygo/ui"
 
 type privateFailureVisual struct {
 	icon, text, scale, rise, textRise, space float32
 }
 
-func privateFailureEntering(elapsed time.Duration, mode int) privateFailureVisual {
-	icon := privateRowProgress(elapsed, 200*time.Millisecond)
-	text := privateRowProgress(elapsed-40*time.Millisecond, 180*time.Millisecond)
-	v := privateFailureVisual{icon: icon, text: text, scale: 1, space: max(icon, text)}
-	if mode == motionFull {
-		v.rise, v.textRise = 4*(1-icon), 3*(1-text)
-		if elapsed < 140*time.Millisecond {
-			v.scale = 0.75 + 0.33*privateRowProgress(elapsed, 140*time.Millisecond)
-		} else {
-			v.scale = 1.08 - 0.08*privateRowProgress(elapsed-140*time.Millisecond, 60*time.Millisecond)
-		}
-	}
-	return v
-}
-
-func (out *privateOutgoing) failureVisual(c *ui.Context, mode int) privateFailureVisual {
-	if out.failedAt.IsZero() {
-		if !out.failed {
-			return privateFailureVisual{scale: 1}
-		}
-		out.failedAt = c.Now() // once per failure transition, never per reconstruction
-	}
-	elapsed := c.Now().Sub(out.failedAt)
-	if mode == motionOff {
-		if out.failed {
-			return privateFailureVisual{icon: 1, text: 1, scale: 1, space: 1}
-		}
-		out.clearedAt, out.clearIcon, out.clearText = c.Now(), 0, 0
-		return privateFailureVisual{scale: 1}
-	}
+func (out *privateOutgoing) failureVisual() privateFailureVisual {
 	if out.failed {
-		if elapsed < 220*time.Millisecond {
-			c.AnimationFrame()
-		}
-		return privateFailureEntering(elapsed, mode)
+		return privateFailureVisual{icon: 1, text: 1, scale: 1, space: 1}
 	}
-	if out.clearedAt.IsZero() {
-		out.clearedAt = c.Now()
-		v := privateFailureEntering(elapsed, mode)
-		out.clearIcon, out.clearText = v.icon, v.text
-	}
-	elapsed = c.Now().Sub(out.clearedAt)
-	if elapsed < 140*time.Millisecond {
-		c.AnimationFrame()
-	}
-	fade := 1 - privateRowProgress(elapsed, 140*time.Millisecond)
-	return privateFailureVisual{icon: out.clearIcon * fade, text: out.clearText * fade, scale: 1, space: max(out.clearIcon, out.clearText) * fade}
+	return privateFailureVisual{scale: 1}
 }
 
-func (a *app) privateOutgoingRow(c *ui.Context, out *privateOutgoing, history *ui.ListState) {
-	v := out.failureVisual(c, a.motion)
+func (a *app) privateOutgoingRow(c *ui.Context, out *privateOutgoing) {
+	v := out.failureVisual()
 	row := ui.Row(c.Key("local-outgoing")).AlignItems(ui.Start)
-	if out.entrance.done {
-		a.privateEntranceStyle(row, a.dm.messagesIn.progress(c, privateMessageIdentity{local: out.key}, a.motion), 8)
-	} else {
-		a.privateBubbleMotion(c, row, &out.entrance, history)
-	}
 	row.Children(func() {
 		ui.Box(c).Grow(1)
 		ui.Column(c.Key("outgoing-bubble")).Shrink(1).MinWidth(0).MaxWidth(448).AlignItems(ui.End).Children(func() {

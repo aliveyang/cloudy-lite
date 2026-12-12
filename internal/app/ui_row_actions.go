@@ -43,9 +43,6 @@ func (a *app) rowActsHeld(tr *netease.Track) bool {
 func (a *app) rowActs(c *ui.Context, row ui.Element, tr *netease.Track, pid int64, show bool) {
 	p := a.pal
 	k := b2f(show)
-	if a.motion != motionOff {
-		k = row.AnimateTo("acts", k, motionHover)
-	}
 	acts := ui.Row(c.Key("acts")).Width(rowActsW).Shrink(0).Margin(0, 10, 0, 0).Gap(2).AlignItems(ui.Center).Justify(ui.End)
 	if k < 0.999 {
 		acts.Opacity(k)

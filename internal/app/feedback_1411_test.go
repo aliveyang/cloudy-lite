@@ -48,30 +48,6 @@ func TestQualityTier(t *testing.T) {
 // In the smallest window the analysis leaves the lyrics out and its type
 // never runs into the next: the readings' names fit their columns, the
 // meters' names their rows (#98).
-func TestAnalysisFitsSmallestWindow(t *testing.T) {
-	top := float32(110)
-	s, tall := analysisScale(880, 580, top)
-	if tall != anTightH {
-		t.Errorf("smallest window: tall %v, want %v (no lyrics)", tall, float32(anTightH))
-	}
-	if s < 0.5 {
-		t.Errorf("smallest window: scale %v", s)
-	}
-	if s2, tall2 := analysisScale(1180, 780, top); tall2 != anH || s2 < anTight {
-		t.Errorf("default window: scale %v tall %v, want the lyrics", s2, tall2)
-	}
-	for _, sc := range []float32{0.4, 0.45, 0.52, 0.6, 0.7, 0.9} {
-		small := func(size float32) float32 { return max(size*anFloor(sc), size*sc) }
-		// Four CJK characters, about a size each, bold.
-		if w, col := 4.1*small(11.5), (anReadX[1]-anReadX[0])*sc; w > col {
-			t.Errorf("scale %v: a reading's name %v wide, its column %v", sc, w, col)
-		}
-		if h, row := 1.25*small(12.5), float32(anMeterGap)*sc; h > row {
-			t.Errorf("scale %v: a meter's name %v tall, its row %v", sc, h, row)
-		}
-	}
-}
-
 // Back to a playlist searched, it is as left: its search, its sort and
 // where it was scrolled; a page not to be gone back to keeps nothing
 // (#100).

@@ -68,7 +68,6 @@ func (a *app) albumHeader(c *ui.Context, d *albumData) {
 	ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 26, 0).Children(func() {
 		a.headCover(c, al.PicURL)
 		info := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8)
-		a.loadedIn(info, 0)
 		info.Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "专辑").FontSize(12).FontWeight(600).TextColor(p.accent)
@@ -112,7 +111,6 @@ func (a *app) albumHeader(c *ui.Context, d *albumData) {
 					label = "下载中"
 				}
 				if b := pillIcon(c.Key("download"), icon, label, p.hover.Over(p.bg), color); b.Clicked() {
-					a.growFrom("download-confirm", b, 18)
 					a.confirmAlbumDownload(al)
 				}
 			})
@@ -134,20 +132,9 @@ func (a *app) albumGrid(c *ui.Context, albums []netease.AlbumProfile) {
 func (a *app) albumCard(c *ui.Context, al *netease.AlbumProfile) ui.Element {
 	p := a.pal
 	card := ui.ButtonBase(c).Column().Gap(10).AlignItems(ui.Stretch).FocusRing(false).Label(al.Name)
-	hovered := card.Hovered()
-	var artAt ui.Rect
 	card.Children(func() {
 		art := ui.Box(c).AspectRatio(1).Radius(14)
-		artAt = art.Bounds()
-		a.landBack(c, art, al.PicURL)
-		lift := ui.Pose{}
-		if hovered {
-			lift = ui.Pose{Y: -3}
-			art.Shadow(0, 12, 28, -6, p.cardShade)
-		} else {
-			art.Shadow(0, 2, 8, -2, p.cardShade)
-		}
-		art.AnimatePose(a.pressedLift(card, lift), motionPress)
+		art.Shadow(0, 2, 8, -2, p.cardShade)
 		art.Children(func() { a.coverFill(c, al.PicURL, 400, 14) })
 		ui.Text(c, al.Name).FontSize(13).FontWeight(500).MaxLines(2).LineHeight(1.35)
 		var meta []string
@@ -165,7 +152,6 @@ func (a *app) albumCard(c *ui.Context, al *netease.AlbumProfile) ui.Element {
 		})
 	})
 	if card.Clicked() {
-		a.flyFrom(c, al.PicURL, artAt, 14)
 		a.open(route{page: pageAlbum, id: al.ID})
 	}
 	return card

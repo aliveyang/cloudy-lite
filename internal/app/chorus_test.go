@@ -101,7 +101,6 @@ func TestChorusFrames(t *testing.T) {
 			tt := ui.NewTester(a.view, 1200, 780)
 			tt.SetDark(dark)
 			tt.Frame()
-			tt.Advance(chorusFade)
 			tt.Frame()
 			name := theme + "-bar-none.png"
 			if chorus {
@@ -182,29 +181,15 @@ func TestChorusSegments(t *testing.T) {
 func TestChorusesComeInAndTurnOff(t *testing.T) {
 	a := playerBarLayoutApp()
 	a.settings.ChorusMarks = true
-	a.motion = motionFull
 	a.pl.SetLyrics(chorusLyrics())
 	now := time.Now()
 	segs, since := a.choruses(now)
 	if len(segs) != 3 || !since.Equal(now) {
 		t.Fatalf("%d choruses since %v", len(segs), since)
 	}
-	if k := a.chorusAlpha(since, now); k != 0 {
-		t.Errorf("in at once: %v", k)
-	}
-	if k := a.chorusAlpha(since, now.Add(chorusFade/2)); k <= 0 || k >= 1 {
-		t.Errorf("half way: %v", k)
-	}
-	if k := a.chorusAlpha(since, now.Add(chorusFade)); k != 1 {
-		t.Errorf("after: %v", k)
-	}
 	// Asked again, they came in when they did.
 	if _, again := a.choruses(now.Add(time.Second)); !again.Equal(since) {
 		t.Error("came in again")
-	}
-	a.motion = motionOff
-	if k := a.chorusAlpha(now, now); k != 1 {
-		t.Errorf("no motion: %v", k)
 	}
 	a.settings.ChorusMarks = false
 	if segs, _ := a.choruses(now); len(segs) != 0 {
@@ -222,7 +207,6 @@ func TestChorusFadeFrames(t *testing.T) {
 	os.MkdirAll(dir, 0o755)
 	a := playerBarLayoutApp()
 	a.settings.ChorusMarks = true
-	a.motion = motionFull
 	tt := ui.NewTester(a.view, 1200, 780)
 	tt.Frame()
 	lines := chorusLyrics()
@@ -239,60 +223,6 @@ func TestChorusFadeFrames(t *testing.T) {
 	}
 }
 
-// Opening Now Playing out of the player bar, and closing it, the choruses
-// fly with the progress, stretching as it does, rather than leave with the
-// bar and show up at once when the view is there (#94).
-func TestChorusFliesWithNowPlaying(t *testing.T) {
-	a := playerBarLayoutApp()
-	a.settings.ChorusMarks = true
-	a.motion = motionFull
-	a.settings.NpCalm = false
-	a.pl.SetLyrics(chorusLyrics())
-	tt := ui.NewTester(a.view, 1200, 780)
-	run := func(n int, step time.Duration) {
-		for range n {
-			tt.Advance(step)
-			tt.Frame()
-		}
-	}
-	run(10, 100*time.Millisecond)
-	for _, open := range []bool{true, false} {
-		a.nowPlaying = open
-		flew := false
-		for range 40 {
-			run(1, 16*time.Millisecond)
-			if a.npFlying() && a.npK > 0.1 && a.npK < 0.9 {
-				if a.npScrub.flownChoruses == 0 {
-					t.Fatalf("open=%v: at %.2f of the way the progress flies without its choruses", open, a.npK)
-				}
-				flew = true
-			}
-		}
-		if !flew {
-			t.Fatalf("open=%v: nothing flew", open)
-		}
-	}
-}
-
-// The choruses of the flight hand over to the scrubber at either end
-// without both showing: together as faint as one.
-func TestFlyChorusHandsOver(t *testing.T) {
-	const a = 0.3
-	for _, k := range []float32{0, flightTouch / 2, 1 - flightTouch/2, 1} {
-		if got := flyChorusIn(k, a); got != 0 {
-			t.Errorf("at %v the flight draws %v; the scrubber is all there", k, got)
-		}
-	}
-	if got := flyChorusIn(0.5, a); got != 1 {
-		t.Errorf("mid-way the flight draws %v", got)
-	}
-	k := float32(1 - (flightEnd+flightTouch)/2)
-	land := easeRange(k, 1-flightEnd, 1-flightTouch)
-	if sum := a*land + a*flyChorusIn(k, a)*(1-a*land); sum < a-0.001 || sum > a+0.001 {
-		t.Errorf("handing over, the two make %v, want %v", sum, a)
-	}
-}
-
 // With NM_FRAMES set, saves Now Playing opening out of the player bar and
 // closing into it, every 40 ms, its choruses on the flying progress.
 func TestChorusNowPlayingFrames(t *testing.T) {
@@ -303,7 +233,6 @@ func TestChorusNowPlayingFrames(t *testing.T) {
 	os.MkdirAll(dir, 0o755)
 	a := playerBarLayoutApp()
 	a.settings.ChorusMarks = true
-	a.motion = motionFull
 	a.settings.NpCalm = false
 	lines := chorusLyrics()
 	for i := range lines {

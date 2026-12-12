@@ -43,7 +43,7 @@ func TestCrashLogKeepsOnlyCrashes(t *testing.T) {
 		t.Fatalf("crash.log =\n%q\nwant\n%q", got, want)
 	}
 	cur, _ := os.ReadFile(filepath.Join(dir, crashCurrent))
-	if !strings.HasPrefix(string(cur), "=== Cloudy 1.0.1,") || crashed(cur) {
+	if !strings.HasPrefix(string(cur), "=== Cloudy Lite 1.0.1,") || crashed(cur) {
 		t.Fatalf("crash.current = %q, want the new run's header alone", cur)
 	}
 }
@@ -83,7 +83,7 @@ func TestCrashLogCatchesAPanic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"=== Cloudy test,", "panic: crash log test", "goroutine "} {
+	for _, s := range []string{"=== Cloudy Lite test,", "panic: crash log test", "goroutine "} {
 		if !strings.Contains(string(got), s) {
 			t.Fatalf("crash.log lacks %q:\n%s", s, got)
 		}

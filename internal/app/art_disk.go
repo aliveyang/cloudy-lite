@@ -22,7 +22,7 @@ import (
 
 // otherCacheFolderName is the folder they are kept in, inside one the
 // listener chose for the cache, beside the songs'.
-const otherCacheFolderName = "Cloudy 其他缓存"
+const otherCacheFolderName = "Cloudy Lite 其他缓存"
 
 // otherCacheLimits are the sizes the pool may take, in megabytes.
 var otherCacheLimits = []struct {

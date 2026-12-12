@@ -12,14 +12,14 @@ import (
 // playlist's songs, artist's catalog and search's results it opened, for
 // as long as it runs. Going back to one let go loads it again.
 const (
-	maxCachedPlaylists = 48
-	maxCachedArtists   = 24
-	maxCachedAlbums    = 32
-	maxCachedUsers     = 16
-	maxCachedPodcasts  = 24
-	maxCachedSearches  = 16
-	maxNavHistory      = 64
-	maxAutoTagCache    = 256
+	maxCachedPlaylists = 24
+	maxCachedArtists   = 12
+	maxCachedAlbums    = 16
+	maxCachedUsers     = 8
+	maxCachedPodcasts  = 12
+	maxCachedSearches  = 8
+	maxNavHistory      = 32
+	maxAutoTagCache    = 128
 )
 
 // pageKey is the page a cached entry is shown on, for pageSeen.

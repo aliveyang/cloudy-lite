@@ -98,7 +98,6 @@ func TestPrivateClosureRateLimitBackoff(t *testing.T) {
 // Offscreen contact rows used to fetch missing artwork and refresh cached artwork on every frame.
 func TestPrivateClosureOffscreenAvatars(t *testing.T) {
 	a, _ := privateTestApp(t)
-	a.settings.Motion = "off"
 	a.openPrivateMessages(nil)
 	defer a.closePrivateMessages()
 	lastUse, now := time.Unix(1, 0), time.Unix(2, 0)
@@ -170,7 +169,6 @@ func TestPrivateClosureEmptyHistoryRetry(t *testing.T) {
 func testPrivateClosureEmptyHistoryRetry(t *testing.T, alreadyLoaded bool) {
 	t.Helper()
 	a, _ := privateTestApp(t)
-	a.settings.Motion = "off"
 	user := a.dm.contacts[0].User
 	chat := a.dm.chats[user.UserID]
 	chat.loaded = alreadyLoaded

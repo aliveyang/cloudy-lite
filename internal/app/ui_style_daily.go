@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -135,25 +134,13 @@ func (a *app) styleCard(c *ui.Context, back bool) {
 	cover := styleCover(songs)
 	w, _ := c.Size()
 	inner := w - a.sideWidth(w) - 2*pagePad
-	still := c.Preferences().ReduceMotion
 	art := a.art.get(netease.Sized(cover, 600), true)
 	card := ui.ButtonBase(c.Key("style")).Height(dailyHeight).Radius(dailyRadius).FocusRing(false).Label("风格推荐").TextColor(white)
 	hovered := card.Hovered() && !back
 	a.deckGrip(card, deckStyle)
 	deep, rich, glow := deckColors(art, a.pageTone())
-	fade := ui.Animation{Duration: 600 * time.Millisecond}
-	deep, rich, glow = card.AnimateColor("deep", deep, fade), card.AnimateColor("rich", rich, fade), card.AnimateColor("glow", glow, fade)
 	card.Background(deep)
-	lift := card.AnimateTo("lift", b2f(hovered), ui.Snappy)
-	if a.deckFlat(deckStyle) {
-		a.deckCardShadow(card, lift)
-	}
-	sweep := float32(0)
-	if hovered && !still {
-		sweep = card.AnimateTo("sweep", 1, ui.Animation{Duration: 1100 * time.Millisecond, Ease: ui.EaseInOut})
-	} else {
-		card.Jump("sweep", 0)
-	}
+	card.Border(1, white.Alpha(0.1))
 	blurred := backdrop(art)
 	ours := a.queueIs(songs)
 	playing := ours && a.pl.Playing()
@@ -166,7 +153,7 @@ func (a *app) styleCard(c *ui.Context, back bool) {
 		if showFan {
 			cx = r.X + r.W - dailyPadX - styleFanWidth/2
 		}
-		drawStyleBackdrop(p, r, blurred, deep, rich, glow, true, cx, r.Y+r.H/2, lift, sweep)
+		drawStyleBackdrop(p, r, blurred, deep, rich, glow, true, cx, r.Y+r.H/2)
 	})
 	card.Children(func() {
 		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(0, dailyPadX).Gap(28).AlignItems(ui.Center).Children(func() {
@@ -193,15 +180,15 @@ func (a *app) styleCard(c *ui.Context, back bool) {
 			}
 			switch {
 			case showFan:
-				artAt = a.styleFanned(c, songs, hovered && !still, func() { a.playList(songs, false) })
+				artAt = a.styleFanned(c, songs, hovered, func() { a.playList(songs, false) })
 			case inner >= deckSmallMin:
-				a.deckCoverArt(c, "small", cover, iconWand, hovered && !still, deckSmallCover)
+				a.deckCoverArt(c, "small", cover, iconWand, hovered, deckSmallCover)
 			}
 		})
 	})
 	if a.deckClicked(card.Clicked()) {
-		a.flyFrom(c, cover, artAt, 14)
 		a.open(route{page: pageStyle})
+		_ = artAt
 	}
 }
 
@@ -209,7 +196,6 @@ func (a *app) styleCard(c *ui.Context, back bool) {
 // the next two behind it at either side; fanned, they spread and the first
 // shows a button that plays. It returns where the first is.
 func (a *app) styleFanned(c *ui.Context, songs []netease.Track, fanned bool, play func()) ui.Rect {
-	spring := ui.Animation{Spring: ui.SpringOptions{Duration: 600 * time.Millisecond, Bounce: 0.3}}
 	var front ui.Rect
 	ui.Box(c.Key("fan")).Size(styleFanWidth, styleFan).Shrink(0).Children(func() {
 		// The covers behind, then the first.
@@ -229,21 +215,15 @@ func (a *app) styleFanned(c *ui.Context, songs []netease.Track, fanned bool, pla
 				size -= 22
 			}
 			pose := ui.Pose{X: 44 * side, Rotate: 7 * side, Y: 4}
-			if fanned {
-				pose = ui.Pose{X: 64 * side, Rotate: 12 * side, Y: 8}
-			}
 			if i == 0 {
 				pose = ui.Pose{}
-				if fanned {
-					pose = ui.Pose{Y: -4, Scale: 1.03}
-				}
 			}
 			cov := ui.Box(c.Key(i)).Absolute().Left((styleFanWidth-size)/2).Top((styleFan-size)/2).Size(size, size).Radius(14).
-				Shadow(0, 10, 22, -6, ui.RGBA(0, 0, 0, 0.45))
+				Border(1, white.Alpha(0.1))
 			if i > 0 {
 				cov.Opacity(0.88)
 			}
-			cov.AnimatePose(pose, spring)
+			cov.Translate(pose.X, pose.Y).Rotate(pose.Rotate)
 			if i == 0 {
 				front = cov.Bounds()
 			}
@@ -261,9 +241,8 @@ func (a *app) styleFanned(c *ui.Context, songs []netease.Track, fanned bool, pla
 // drawStyleBackdrop paints the style card in r, as the daily card is
 // painted: a gradient of the cover's colors with the cover blurred faintly
 // through it, deeper at the right, where its songs are, and a glow behind
-// the cover, if glows, whose middle is at cx, cy, brighter and wider as lit
-// goes to 1; and, as sweep goes from 0 to 1, a sheen crossing it.
-func drawStyleBackdrop(p *ui.Painter, r ui.Rect, blurred *ui.Bitmap, deep, rich, glow ui.Color, glows bool, cx, cy, lit, sweep float32) {
+// the cover, if glows, whose middle is at cx, cy.
+func drawStyleBackdrop(p *ui.Painter, r ui.Rect, blurred *ui.Bitmap, deep, rich, glow ui.Color, glows bool, cx, cy float32) {
 	const angle = 90
 	p.Clip(r, dailyRadius, func() {
 		p.FillGradient(r, ui.LinearGradient{Angle: angle + 10, Oklab: true, Stops: []ui.GradientStop{
@@ -276,21 +255,11 @@ func drawStyleBackdrop(p *ui.Painter, r ui.Rect, blurred *ui.Bitmap, deep, rich,
 			{Color: deep.Alpha(0), At: 0.25}, {Color: deep.Alpha(0.8), At: 1},
 		}}, 0)
 		if glows {
-			g := 50 + 20*lit
-			p.Shadow(ui.Rect{X: cx - g, Y: cy - g, W: 2 * g, H: 2 * g}, g, 0, 0, 120+40*lit, 30, glow.Alpha(0.3+0.18*lit))
-		}
-		// Light from above, as the pointer comes.
-		p.Shadow(ui.Rect{X: r.X + r.W*0.3, Y: r.Y - 80, W: r.W * 0.4, H: 40}, 20, 0, 0, 120, 0, white.Alpha(0.1*lit))
-		if sweep > 0 && sweep < 1 {
-			at := -0.25 + 1.5*sweep
-			p.FillGradient(r, ui.LinearGradient{Angle: 110, Stops: []ui.GradientStop{
-				{Color: white.Alpha(0), At: clamp01(at - 0.12)},
-				{Color: white.Alpha(0.13 * (1 - sweep*0.5)), At: clamp01(at)},
-				{Color: white.Alpha(0), At: clamp01(at + 0.12)},
-			}}, 0)
+			const g = 50
+			p.Fill(ui.Rect{X: cx - g, Y: cy - g, W: 2 * g, H: 2 * g}, glow.Alpha(0.1), g)
 		}
 	})
-	p.Stroke(r, white.Alpha(0.1+0.1*lit), dailyRadius, 1)
+	p.Stroke(r, white.Alpha(0.1), dailyRadius, 1)
 }
 
 // stylePage is the day's songs in the styles picked, with a button that
@@ -323,9 +292,8 @@ func (a *app) stylePage(c *ui.Context) {
 					sh.text(c, 13, 1.3).Width(240)
 					return
 				}
-				a.loadedIn(ui.Text(c, fmt.Sprintf("%d 首 · 按你选的风格挑选，每天更新", len(songs))).FontSize(13).TextColor(p.muted), 1)
+				ui.Text(c, fmt.Sprintf("%d 首 · 按你选的风格挑选，每天更新", len(songs))).FontSize(13).TextColor(p.muted)
 				buttons := ui.Row(c).Gap(10).Margin(8, 0, 0, 0)
-				a.loadedIn(buttons, 2)
 				buttons.Children(func() {
 					if pillButton(c.Key("play"), iconPlay, "播放全部", p.accent, p.onAccent).Clicked() {
 						a.playList(songs, false)

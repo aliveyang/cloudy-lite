@@ -12,7 +12,7 @@ func TestPresenceOf(t *testing.T) {
 	tr := &netease.Track{ID: 1, Name: "歌", Duration: 240000, Artists: []netease.Artist{{Name: "甲"}, {Name: "乙"}},
 		Album: netease.Album{Name: "专辑", PicURL: "http://p1.music.126.net/a.jpg"}}
 	a := presenceOf(tr, time.Minute, 1, now)
-	if a.Title != "歌" || a.Artists != tr.ArtistNames() || a.Album != "专辑" || a.Cover != "https://p1.music.126.net/a.jpg?param=512y512" {
+	if a.Title != "歌" || a.Artists != tr.ArtistNames() || a.Album != "专辑" || a.Cover != "https://p1.music.126.net/a.jpg?param=400y400" {
 		t.Errorf("%+v", a)
 	}
 	if !a.Start.Equal(now.Add(-time.Minute)) || !a.End.Equal(now.Add(3*time.Minute)) {

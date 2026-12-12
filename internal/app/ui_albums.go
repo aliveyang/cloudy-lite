@@ -164,7 +164,7 @@ func (a *app) myAlbumsSection(c *ui.Context) {
 			if a.albumsCollapsed {
 				turn = -90
 			}
-			ui.Icon(c, iconDown).Size(12, 12).TextColor(p.faint).Rotate(b.AnimateTo("turn", turn, motionFast))
+			ui.Icon(c, iconDown).Size(12, 12).TextColor(p.faint).Rotate(turn)
 		})
 		more := iconButton(c.Key("album-sort"), iconMore, 13, p.faint, "专辑排序").Size(26, 26).Radius(8)
 		if more.Clicked() {
@@ -175,9 +175,6 @@ func (a *app) myAlbumsSection(c *ui.Context) {
 		return
 	}
 	rows := ui.Column(c.Key(title + "-rows")).Gap(4)
-	if a.motion > motionOff {
-		rows.Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}})
-	}
 	rows.Children(func() {
 		albums := a.sortedAlbums()
 		shown := a.sideShown(len(albums))

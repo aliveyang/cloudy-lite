@@ -22,37 +22,7 @@ import (
 // cover playing, as they are painted over it near the top of the page. Under
 // the clear glass the desktop shows through, which the app does not see.
 func (a *app) pageTone() ui.Color {
-	base := a.pal.bg
-	switch {
-	case a.pageImageOn():
-		g := &a.pageImg
-		if a.settings.PageImage == "" {
-			g = &a.pageImgOut
-		}
-		// As much of it as shows this frame, its clear parts the window's.
-		return g.tone.Over(base).Mix(base, 1-g.show)
-	case a.settings.mainGlass():
-		// As glassPageBackdrop paints it, a little below the top.
-		g := &a.pageGlass
-		tint := base
-		if g.shown != nil {
-			tint = g.shown.tint
-		} else if a.chosenAccent() != "" {
-			tint = a.pal.accent
-		}
-		if !a.pal.dark {
-			tint = liftTint(tint)
-		}
-		tone := base.Mix(tint, 0.24)
-		if g.shown != nil && len(g.shown.palette) > 0 {
-			tone = tone.Mix(g.shown.palette[0], 0.32)
-		}
-		if !a.pal.dark {
-			tone = tone.Mix(white, coverVeil(g.shown))
-		}
-		return tone
-	}
-	return base
+	return a.pal.bg
 }
 
 // deckColors returns a calendar page's colors for its cover art on a page
@@ -134,30 +104,13 @@ const (
 )
 
 // deckSpread is how far the calendar has spread, 0 at rest to 1, as the
-// pointer is over it or its pages move, and fan, how far its pages have
-// fanned down for it: as far in full motion, springing open as a pane a
-// hover opens does; in lite motion they stay fanned, as far as the strip's
-// words need, and only the colors fade; at once with motion off.
+// pointer is over it or its pages move.
 func (a *app) deckSpread(c *ui.Context, deck ui.Element) (spread, fan float32) {
 	d := &a.deck
-	open := deck.Hovered() || d.pulling || d.flipping || d.targeting || d.editing || d.nudging || d.stripHover
-	to := b2f(open)
-	switch a.motionLevel(c) {
-	case motionOff:
-		spread = deck.Jump("spread", to)
-		fan = spread
-	case motionLite:
-		spread, fan = deck.AnimateTo("spread", to, motionFade), 1
-	default:
-		anim := growQuick
-		if !open {
-			anim = growClose
-		}
-		spread = deck.AnimateTo("spread", to, anim)
-		fan = spread
-	}
-	d.spread = clamp01(spread)
-	return d.spread, max(fan, 0)
+	open := deck.Hovered() || d.targeting || d.editing
+	spread = deck.Jump("spread", b2f(open))
+	fan = spread
+	return clamp01(spread), max(fan, 0)
 }
 
 // deckPaperAt is how much of the page's color lies over a page depth pages
@@ -169,14 +122,6 @@ func deckPaperAt(depth, spread float32) float32 {
 		return near * max(depth, 0)
 	}
 	return lerp(near, far, min(depth-1, 1))
-}
-
-// deckCardShadow gives a page of the calendar its shadow, lifted as far as
-// lift by the pointer over it: faint at rest, full as the calendar spreads.
-func (a *app) deckCardShadow(card ui.Element, lift float32) {
-	k := max(a.deck.spread, lift)
-	shade := a.pal.cardShade
-	card.Shadow(0, lerp(3, 14+8*lift, k), lerp(10, 34+12*lift, k), lerp(-4, -14, k), shade.Alpha(lerp(0.45, 1, k)))
 }
 
 // deckPaper lays the page's color over a page under the front one, alpha

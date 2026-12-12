@@ -187,8 +187,6 @@ type automationState struct {
 	Output *automationOutput `json:"output,omitempty"`
 	// Together is the 一起听 room the listener is in, if any.
 	Together *automationTogether `json:"together,omitempty"`
-	// Transition is how the last smart transition was planned, in words.
-	Transition string `json:"transition,omitempty"`
 }
 
 // automationTogether is a 一起听 room as app_state shows it.
@@ -311,12 +309,8 @@ func (a *app) automationWindow(name string) (*mygo.Window, error) {
 	switch name {
 	case "", "main":
 		w = a.win
-	case "mini":
-		w = a.miniWin
 	case "lyrics":
 		w = a.deskWin
-	case "mini-panel":
-		w = a.more.miniMore.win
 	default:
 		return nil, fmt.Errorf("unknown window %q", name)
 	}
@@ -366,14 +360,6 @@ func (a *app) automationAction(req automationRequest) error {
 		a.closeSongRecognition()
 	case "close_now_playing":
 		a.nowPlaying = false
-	case "open_mini":
-		if a.miniWin == nil || !a.miniWin.IsVisible() {
-			a.showMini()
-		}
-	case "close_mini":
-		if a.miniWin != nil {
-			a.closeMini()
-		}
 	case "set_desktop_lyrics":
 		if req.Enabled == nil {
 			return errors.New("set_desktop_lyrics requires enabled")
@@ -496,7 +482,7 @@ func (a *app) automationState() automationState {
 		SongRecognition: a.songRecognition.open, Recognizing: a.songRecognition.cancel != nil,
 		Playing: a.pl.Playing(), Loading: a.pl.Loading(), Ready: a.pl.Ready(),
 		PositionMS: a.pl.Position().Milliseconds(), DurationMS: a.pl.Duration().Milliseconds(),
-		Volume: a.volume, PlaybackError: a.pl.Err(), Transition: a.pl.LastJoin(), QueueCount: len(queue), Queue: make([]automationTrack, 0, min(len(queue), 100)),
+		Volume: a.volume, PlaybackError: a.pl.Err(), QueueCount: len(queue), Queue: make([]automationTrack, 0, min(len(queue), 100)),
 	}
 	if a.profile != nil {
 		out.User, out.UserID = a.profile.Nickname, a.profile.UserID
@@ -528,16 +514,11 @@ func (a *app) automationState() automationState {
 			out.Together.Partner = m.Nickname
 		}
 	}
-	for _, name := range []string{"main", "mini", "lyrics"} {
+	for _, name := range []string{"main", "lyrics"} {
 		if w, err := a.automationWindow(name); err == nil {
 			x, y := w.AutomationSize()
 			out.Windows = append(out.Windows, automationWindow{Name: name, Title: w.Title(), Width: x, Height: y, Visible: w.IsVisible(), Minimized: w.IsMinimized()})
 		}
-	}
-	// The mini window's panel, while it is open (mini_more.go).
-	if w, err := a.automationWindow("mini-panel"); err == nil {
-		x, y := w.AutomationSize()
-		out.Windows = append(out.Windows, automationWindow{Name: "mini-panel", Title: w.Title(), Width: x, Height: y, Visible: w.IsVisible(), Minimized: w.IsMinimized()})
 	}
 	return out
 }

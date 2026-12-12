@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"strconv"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -278,11 +277,6 @@ func (a *app) railItem(c *ui.Context, key, label string, chosen bool, glyph func
 		bg, text = ink.text.Alpha(0.035), ink.text
 	}
 	b.Background(b.AnimateColor("bg", bg, motionHover))
-	pose := ui.Pose{}
-	if b.Pressed() {
-		pose.Scale = 0.98
-	}
-	b.AnimatePose(pose, ui.Snappy)
 	b.Children(func() {
 		glyph(c, b.AnimateColor("glyph", col, motionHover))
 		ui.Text(c, label).FontSize(13.5).FontWeight(weight).TextColor(text).SingleLine()
@@ -331,8 +325,8 @@ const eqHeight = 128
 const knobEQ = 10
 
 // equalizer is the ten bands as one curve, filled to the zero line, a
-// point on it for each band to drag up or down. A preset chosen, the curve
-// glides to its shape; held to hear the sound as it was, it lies flat.
+// point on it for each band to drag up or down. A preset chosen takes its
+// shape; held to hear the sound as it was, it lies flat.
 func (a *app) equalizer(c *ui.Context, ink paneInk) {
 	e := &a.settings.Effects
 	live := e.On && !a.effects.compare
@@ -344,16 +338,12 @@ func (a *app) equalizer(c *ui.Context, ink paneInk) {
 	box := ui.Column(c.Key("eq")).Margin(14, 0, 0, 0).Padding(22, 8, 10, 8).Radius(14).Background(fill)
 	box.Children(func() {
 		row := ui.Row(c.Key("eq-bands")).AlignItems(ui.Stretch)
-		glide := ui.Animation{Spring: ui.SpringOptions{Duration: 520 * time.Millisecond}}
-		if a.effects.held || a.motion != motionFull {
-			glide = ui.Animation{Duration: time.Millisecond}
-		}
 		var shown [10]float32
 		for i, g := range e.Bands {
 			if a.effects.compare {
 				g = 0
 			}
-			shown[i] = row.AnimateTo("g"+strconv.Itoa(i), float32(g), glide)
+			shown[i] = float32(g)
 		}
 		color = row.AnimateColor("curve", color, motionHover)
 		row.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -433,7 +423,7 @@ func (a *app) bandSlider(c *ui.Context, i int, g float32, color ui.Color, ink pa
 		if hot && !a.effects.compare {
 			shown = 1
 		}
-		tag := s.AnimateTo("tag", shown, motionHover)
+		tag := shown
 		if s.Changed() {
 			a.shaped()
 		}
@@ -449,7 +439,6 @@ func (a *app) bandSlider(c *ui.Context, i int, g float32, color ui.Color, ink pa
 		if hot {
 			size += 3
 		}
-		size = s.AnimateTo("size", size, ui.Snappy)
 		s.Draw(func(p *ui.Painter, r ui.Rect) {
 			top, foot := r.Y+knobEQ/2, r.Y+r.H-knobEQ/2
 			f := (g + player.EffectRange) / (2 * player.EffectRange)
@@ -637,7 +626,6 @@ func (a *app) effectSlider(c *ui.Context, label string, v *float64, lo float64, 
 		if s.Hovered() || s.Pressed() {
 			thick = 4
 		}
-		thick = s.AnimateTo("thick", thick, ui.Snappy)
 		accent := ink.faint
 		if on {
 			accent = a.pal.accent

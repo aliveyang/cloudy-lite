@@ -49,7 +49,6 @@ func TestInterludeDotsGiveWay(t *testing.T) {
 			a := newTestApp()
 			a.settings = defaultSettings()
 			a.settings.NpCalm = false
-			a.settings.Motion = m
 			a.nowPlaying = true
 			a.pl.Cue([]netease.Track{{ID: 1, Name: "x", Duration: 60000}})
 			// Each line lasts six seconds at most: the sixth ends at 16 s,

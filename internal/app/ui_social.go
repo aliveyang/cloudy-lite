@@ -152,9 +152,6 @@ func headFitFor(w float32, tight bool) headFit {
 
 // eased is fit as the buttons of row come to it.
 func (fit headFit) eased(a *app, row ui.Element) headFit {
-	if a.motion == motionFull {
-		fit.pad, fit.gap = row.AnimateTo("pad", fit.pad, npDrawerMove), row.AnimateTo("gap", fit.gap, npDrawerMove)
-	}
 	return fit
 }
 
@@ -192,9 +189,6 @@ func (a *app) countPill(c *ui.Context, icon *ui.SVG, label string, n int, words 
 	}
 	b := pillBase(c, p.hover.Over(p.bg), p.text).Gap(0).Label(name)
 	k := b2f(words)
-	if a.motion == motionFull {
-		k = b.AnimateTo("words", k, npDrawerMove)
-	}
 	b.PaddingX(lerp(11, 18, k))
 	if !words {
 		b.Tooltip(name)
@@ -282,11 +276,7 @@ func (a *app) pageRoomNow(w float32) float32 {
 	if a.more.social.at != a.route {
 		return 0
 	}
-	if a.motion == motionLite {
-		// It only fades: the songs make room at once.
-		return pageRoom(w, b2f(a.pageCommentsOut()))
-	}
-	return pageRoom(w, a.more.social.k)
+	return pageRoom(w, b2f(a.pageCommentsOut()))
 }
 
 // pageWidth is how wide the page is, beside the sidebar and the drawer, as
@@ -308,11 +298,11 @@ func (a *app) stackFits(c *ui.Context) bool {
 	}
 	w, _ := c.Size()
 	w -= a.sideWidth(w)
-	kept := s.stackOf == a.route && s.stackFrame+1 >= a.mk.frame
+	kept := s.stackOf == a.route && s.stackFrame+1 >= a.uiFrame
 	if !kept && w-a.pageRoomNow(w) < to-60 {
 		return false
 	}
-	s.stackOf, s.stackFrame = a.route, a.mk.frame
+	s.stackOf, s.stackFrame = a.route, a.uiFrame
 	return true
 }
 
@@ -320,22 +310,9 @@ func (a *app) stackFits(c *ui.Context) bool {
 func (a *app) pageDrawerStep(main ui.Element) {
 	s := &a.more.social
 	to := b2f(a.pageCommentsOut())
-	switch a.motion {
-	case motionOff:
-		s.k = to
-	case motionLite:
-		s.k = main.AnimateTo("page-comments", to, motionFade)
-	default:
-		s.k = main.AnimateTo("page-comments", to, npDrawerMove)
-	}
-	if to == 0 && s.k < 0.001 {
-		s.k = 0
-	}
+	s.k = to
 	// Above the bar of a batch, too.
 	s.lift = b2f(a.batch.on) * 60
-	if a.motion == motionFull {
-		s.lift = main.AnimateTo("page-comments-lift", s.lift, motionPane)
-	}
 }
 
 // pageDrawer is the drawer of the page's comments, over the page and under
@@ -350,7 +327,7 @@ func (a *app) pageDrawer(c *ui.Context, foreground float32) {
 	a.drawComments(c, commentDrawerLook{
 		key: "page-comments", k: s.k, opacity: foreground, out: out,
 		w: pageDrawerWidth(w - a.sideWidth(w)), top: topBar(c) + 4, bottom: playerBarHeight + 12 + s.lift,
-		still: a.motion == motionLite,
+		still: false,
 		cs:    &s.cs, count: s.cs.total, roll: &s.head, close: func() { s.out = false },
 		about: a.drawerAbout(),
 	})
@@ -390,10 +367,6 @@ func (a *app) socialPill(c *ui.Context, key string, icon *ui.SVG, label string, 
 		text := label
 		if n > 0 {
 			text = count(n)
-		}
-		if a.motion != motionFull {
-			ui.Text(c, text).FontSize(14).FontWeight(600).FontFeatures("tnum").SingleLine()
-			return
 		}
 		rollText(c, st, n, text, fg, 14)
 	})

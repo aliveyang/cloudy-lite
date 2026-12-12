@@ -60,17 +60,6 @@ func TestAccentCoversWindow(t *testing.T) {
 	}
 }
 
-// The sidebar keeps the theme's color, whatever cover plays.
-func TestSidebarDropsCover(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	a.pal = paletteFor(&ui.Theme{Dark: true})
-	a.npArt = &artwork{tint: ui.RGB(255, 0, 0)}
-	if got := a.sidebarColor(); got != a.pal.sidebar {
-		t.Errorf("the sidebar took the cover playing: %v over %v", got, a.pal.sidebar)
-	}
-}
-
 // accentHome is a home page with something on it, for the frames below.
 func accentHome(a *app) {
 	a.settings = defaultSettings()

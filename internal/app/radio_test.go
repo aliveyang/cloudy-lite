@@ -7,7 +7,6 @@ import (
 	"image/draw"
 	"image/gif"
 	"image/png"
-	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -154,88 +153,6 @@ func TestFMNextCoverFollowsPlayback(t *testing.T) {
 	}
 }
 
-// Rapid skips and reversals keep one copy of each cover, then release the old ones.
-func TestFMCoversKeepDepartingUntilFaded(t *testing.T) {
-	a := newTestApp()
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "一"}, {ID: 2, Name: "二"}, {ID: 3, Name: "三"}, {ID: 4, Name: "四"}})
-	a.pl.AttachRadio(fmRadio(netease.FMDefault), func(func([]netease.Track)) {})
-	tt := ui.NewTester(func(c *ui.Context) { a.fmCovers(c, a.pl.Current()) }, 360, 300)
-	tt.Frame()
-	a.pl.Next()
-	tt.Frame()
-	tt.Advance(60 * time.Millisecond)
-	a.pl.Next()
-	tt.Frame()
-	if len(a.fmCoversState.leaving) != 2 {
-		t.Fatal("a quick skip dropped a cover before it faded")
-	}
-	a.pl.Prev()
-	tt.Frame()
-	for _, item := range a.fmCoversState.leaving {
-		if item.track.ID == 2 || item.track.ID == 3 {
-			t.Fatal("a queued cover was also drawn as departing")
-		}
-	}
-	tt.Advance(time.Second)
-	tt.Frame()
-	if len(a.fmCoversState.leaving) != 0 {
-		t.Fatal("the stack kept faded covers")
-	}
-}
-
-// A backdrop arriving mid-handoff must not recreate the moving cover's parents.
-func TestFMCoverKeepsMovingWhenBackdropLoads(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		oldReady bool
-		arrives  time.Duration
-	}{
-		{"warm-40ms", true, 40 * time.Millisecond},
-		{"warm-80ms", true, 80 * time.Millisecond},
-		{"warm-160ms", true, 160 * time.Millisecond},
-		{"cold-40ms", false, 40 * time.Millisecond},
-		{"cold-80ms", false, 80 * time.Millisecond},
-		{"cold-160ms", false, 160 * time.Millisecond},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a := newTestApp()
-			a.settings = defaultSettings()
-			tracks := []netease.Track{{ID: 1, Name: "一"}, {ID: 2, Name: "二"}, {ID: 3, Name: "三"}}
-			for i := range tracks {
-				tracks[i].Album.PicURL = "https://example.com/fm" + tracks[i].Name
-				markArt(a, tracks[i].Album.PicURL, 600)
-				a.art.busy[netease.Sized(tracks[i].Album.PicURL, 600)+"#backdrop"] = true
-			}
-			if tc.oldReady {
-				first := a.art.peek(netease.Sized(tracks[0].Album.PicURL, 600))
-				a.art.add(netease.Sized(tracks[0].Album.PicURL, 600)+"#backdrop", &artwork{backdrop: first.bmp})
-			}
-			a.pl.Cue(tracks)
-			a.pl.Hold(0)
-			a.pl.AttachRadio(fmRadio(netease.FMDefault), func(func([]netease.Track)) {})
-			tt := ui.NewTester(a.fmCard, 1000, 400)
-			tt.Frame()
-			a.pl.Next()
-			tt.Frame()
-			tt.Advance(tc.arrives)
-			tt.Frame()
-			before, ok := tt.Find("当前封面：二")
-			if !ok || before.X <= 45 {
-				t.Fatalf("the next cover did not start moving forward: %+v", before)
-			}
-			second := a.art.peek(netease.Sized(tracks[1].Album.PicURL, 600))
-			a.art.add(netease.Sized(tracks[1].Album.PicURL, 600)+"#backdrop", &artwork{backdrop: second.bmp})
-			tt.Frame()
-			tt.Advance(time.Millisecond)
-			tt.Frame()
-			after, ok := tt.Find("当前封面：二")
-			if !ok || math.Abs(float64(after.X-before.X)) > 1 || math.Abs(float64(after.W-before.W)) > 1 {
-				t.Fatalf("the backdrop made the cover jump in 1 ms: before %+v, after %+v", before, after)
-			}
-		})
-	}
-}
-
 // With NM_FRAMES set, saves the FM page's heart card and style tiles in
 // both appearances, one style chosen and another under the pointer, and
 // once with the accent following a green cover.
@@ -266,7 +183,7 @@ func TestFMPageFrames(t *testing.T) {
 			for i := 0; i < len(img.Pix); i += 4 {
 				img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = 60, 180, 110, 255
 			}
-			a.art.add(netease.Sized(url, 600), &artwork{bmp: ui.NewBitmap(img), backdrop: ui.NewBitmap(img), tint: ui.RGB(60, 180, 110), used: time.Now(), size: 1})
+			a.art.add(netease.Sized(url, 600), &artwork{bmp: ui.NewBitmap(img), tint: ui.RGB(60, 180, 110), used: time.Now(), size: 1})
 			a.art.add(netease.Sized(url, 600)+"#backdrop", a.art.peek(netease.Sized(url, 600)))
 			a.pl.Cue([]netease.Track{{ID: 1, Name: "一", Album: netease.Album{PicURL: url}}})
 		}
@@ -339,7 +256,6 @@ func TestFMCoverFrames(t *testing.T) {
 	// A separate, evenly sampled run shows the cadence between the stills.
 	a.pl.Cue(tracks)
 	a.pl.Hold(0)
-	a.fmCoversState = fmCoverStack{}
 	tt = ui.NewTester(a.fmCard, 1000, 400)
 	tt.Frame()
 	tt.Advance(time.Second)

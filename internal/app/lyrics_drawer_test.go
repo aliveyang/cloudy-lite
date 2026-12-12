@@ -20,7 +20,6 @@ import (
 func TestLyricsStayPutUnderTheDrawer(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.settings.LyricPerspective = false
 	a.pl.Cue([]netease.Track{{ID: 1, Name: "一", Duration: 400000}})
 	var lines []lyrics.Line
 	for i := 0; i < 40; i++ {

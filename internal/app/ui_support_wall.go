@@ -3,9 +3,7 @@ package app
 import (
 	"fmt"
 	"log"
-	"math"
 	"sync"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -142,9 +140,8 @@ func (a *app) supportFull(c *ui.Context, ink paneInk, hall int, size float32, ne
 }
 
 // supportSeatMap is hall h: a small square for each of its seats, lit
-// where someone sat, the next one beating. A hall full has a light pass
-// over it once, from swept on, where swept is set.
-func (a *app) supportSeatMap(c *ui.Context, ink paneInk, seated []supporter, hall, next int, size float32, swept time.Time) {
+// where someone sat.
+func (a *app) supportSeatMap(c *ui.Context, ink paneInk, seated []supporter, hall, next int, size float32) {
 	from := hallFirst(hall)
 	accent := a.pal.accent
 	who := make(map[int]supporter, len(seated))
@@ -175,21 +172,10 @@ func (a *app) supportSeatMap(c *ui.Context, ink paneInk, seated []supporter, hal
 							if bmp != nil {
 								artImage(c, bmp, 4, artIn(seat, bmp))
 							}
-							if !swept.IsZero() {
-								supportSweep(c, no-from, swept)
-							}
 						})
 					case no == next:
 						seat.Tooltip(fmt.Sprintf("No.%s · 下一个座位，留给你", seatNo(no))).Draw(func(p *ui.Painter, r ui.Rect) {
 							p.Stroke(r, accent, 4, 1.5)
-							if !a.supportMoves() {
-								return
-							}
-							// A ring that leaves it and fades, as a beat.
-							k := float32(math.Mod(p.Now().Sub(supportEpoch).Seconds(), 1.8) / 1.8)
-							g := 6 * k
-							p.Stroke(ui.Rect{X: r.X - g, Y: r.Y - g, W: r.W + 2*g, H: r.H + 2*g}, accent.Alpha(0.55*(1-k)), 4+g, 1.5)
-							p.AnimationFrameRate(30)
 						})
 					default:
 						seat.Background(empty)
@@ -210,27 +196,6 @@ func (a *app) supportSeatMap(c *ui.Context, ink paneInk, seated []supporter, hal
 		})
 	})
 }
-
-// supportSweep is the light that passes once over a hall just full, from
-// its first seat's corner to its last, on seat i of it.
-func supportSweep(c *ui.Context, i int, from time.Time) {
-	row, col := float32(i/supportRowSeats), float32(i%supportRowSeats)
-	u := (col/float32(supportRowSeats-1) + row/float32(supportBlock/supportRowSeats-1)) / 2
-	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Draw(func(p *ui.Painter, r ui.Rect) {
-		t := float32(p.Now().Sub(from).Seconds()) / supportSweepTime
-		if t < 0 || t > 1 {
-			return
-		}
-		band := t*1.5 - 0.25
-		if k := 1 - abs32(u-band)/0.2; k > 0 {
-			p.Fill(r, white.Alpha(0.6*k), 4)
-		}
-		p.AnimationFrameRate(60)
-	})
-}
-
-// supportSweepTime is how long the light takes over the hall, in seconds.
-const supportSweepTime = 0.7
 
 // supportSeatRows are names in rows of three, each with its round and its
 // number; a name cut short shows whole when its row is clicked.
@@ -311,7 +276,7 @@ func (a *app) supportWallDialog(c *ui.Context) {
 		st.all = false
 	}
 	if !st.all {
-		st.hall, st.slide = 0, 0
+		st.hall = 0
 	}
 	a.dialog(c, "support-wall", 0.35, &st.all, func(panel ui.Element) {
 		ink := a.inkOn(false)
@@ -355,26 +320,10 @@ func (a *app) supportWallDialog(c *ui.Context) {
 					a.segmentedControl(c.Key("halls"), &picked, labels, true, func(i int) { a.supportPickHall(i+1, hall) })
 				})
 			}
-			// The hall picked comes in from its side.
 			body := ui.Column(c.Key("hall-body"))
-			if st.slide == 1 || st.slide == -1 {
-				body.Jump("in", 0)
-				st.slide *= 2 // started: keeps its side, not jumped again
-			}
-			k := body.AnimateTo("in", 1, ui.Animation{Duration: 380 * time.Millisecond, Ease: ui.CubicBezier(0.22, 1, 0.36, 1)})
-			if a.motion == motionFull && st.slide != 0 {
-				dir := float32(1)
-				if st.slide < 0 {
-					dir = -1
-				}
-				body.Translate(dir*24*(1-k), 0)
-			}
-			if a.motion != motionOff {
-				body.Opacity(k)
-			}
 			body.Children(func() {
 				ui.Box(c).Padding(0, 34, 0, 34).Children(func() {
-					a.supportSeatMap(c, ink, those, hall, next, 15, time.Time{})
+					a.supportSeatMap(c, ink, those, hall, next, 15)
 				})
 				rows := (len(those) + 2) / 3
 				tall := float32(rows)*62 + 40 + 24
@@ -414,8 +363,4 @@ func (a *app) supportPickHall(h, was int) {
 		return
 	}
 	st.hall, st.name = h, 0
-	st.slide = 1
-	if h < was {
-		st.slide = -1
-	}
 }

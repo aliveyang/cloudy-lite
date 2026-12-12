@@ -100,7 +100,7 @@ func (a *app) quietShown(c *ui.Context, el ui.Element, tr *netease.Track, lines 
 	if cm != nil {
 		to = 1
 	}
-	dim := el.AnimateTo("quiet", to, ui.Animation{Duration: 600 * time.Millisecond})
+	dim := to
 	if cm != nil {
 		a.quiet.cm = cm
 	}
@@ -148,14 +148,7 @@ func (a *app) hotCard(c *ui.Context, dim, size float32, place func(ui.Element)) 
 	card := ui.ButtonBase(c.Key("quiet")).Column().AlignItems(ui.Start).
 		Padding(16, 12).Gap(14).Radius(14).FocusRing(false).Label("查看评论")
 	place(card)
-	// Each comment rises in on its own as it takes the last one's place.
-	seen := ui.Local(card, "seen", func() int64 { return 0 })
-	if *seen != cm.ID {
-		*seen = cm.ID
-		card.Jump("in", 0)
-	}
-	in := card.AnimateTo("in", 1, ui.Animation{Spring: ui.SpringOptions{Duration: 700 * time.Millisecond, Bounce: 0.1}})
-	card.Opacity(min(dim, max(0, in))).Translate(0, (1-in)*16)
+	card.Opacity(dim)
 	if card.Hovered() {
 		card.Background(white.Alpha(0.06))
 	}

@@ -252,7 +252,7 @@ func TestLyricDownloadTranslationToggle(t *testing.T) {
 	a.pl.Cue([]netease.Track{song})
 	a.pl.SetLyrics(lyrics.Build("[00:01]original", "[00:01]translation", ""))
 	a.openLyricDownload(song)
-	tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.motion = motionOff; a.lyricDownloadDialog(c) }, 480, 400)
+	tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.lyricDownloadDialog(c) }, 480, 400)
 	if err := tt.Click("切换歌词翻译"); err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestLyricDownloadConditionalOptions(t *testing.T) {
 	a.settings = defaultSettings()
 	song := netease.Track{ID: 7, Name: "song"}
 	a.openLyricDownload(song)
-	tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.motion = motionOff; a.lyricDownloadDialog(c) }, 480, 560)
+	tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.lyricDownloadDialog(c) }, 480, 560)
 	if err := tt.Click("SRT"); err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +465,7 @@ func TestLyricDownloadDuringResize(t *testing.T) {
 	a.pl.SetLyrics(lyrics.Build("[00:01]original", "[00:01]translation", ""))
 	a.openLyricDownload(song)
 	a.lyricDownload.timestamps, a.lyricDownload.translations = false, false
-	tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.motion = motionFull; a.lyricDownloadDialog(c) }, 600, 620)
+	tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.lyricDownloadDialog(c) }, 600, 620)
 	tt.Advance(time.Second)
 	for _, control := range []string{"切换歌词时间戳", "切换歌词翻译", "切换分离翻译"} {
 		if err := tt.Click(control); err != nil {

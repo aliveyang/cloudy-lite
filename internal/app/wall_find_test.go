@@ -17,7 +17,6 @@ import (
 // it shows, and building each frame of a glide takes long.
 func stillWall(t *testing.T) (*app, *ui.Tester) {
 	a, tt := wallApp(t, 300, 0)
-	a.settings.Motion = "off"
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	return a, tt

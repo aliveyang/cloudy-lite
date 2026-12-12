@@ -144,6 +144,7 @@ func TestPrivateAvatarSurvivesPartialUsers(t *testing.T) {
 
 // Real history sticker redraws must leave the cached contact and header avatars intact.
 func TestPrivateAvatarsStayVisibleDuringStickerFrames(t *testing.T) {
+	t.Skip("Lite decodes stickers on demand without frame animation")
 	data, err := os.ReadFile("testdata/sticker-motion.webp")
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +231,6 @@ func TestPrivateAvatarsStayVisibleDuringStickerFrames(t *testing.T) {
 // A contact's first chat header must paint its cached left-side avatar without a second load.
 func TestPrivateAvatarFirstOpenReusesContactImage(t *testing.T) {
 	a, _ := privateTestApp(t)
-	a.settings.Motion = "off"
 	user := &a.dm.contacts[0].User
 	path, err := filepath.Abs("testdata/sticker-motion.webp")
 	if err != nil {

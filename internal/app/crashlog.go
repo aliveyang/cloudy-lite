@@ -49,7 +49,7 @@ func startCrashLog() {
 
 // crashHeader is the line a run's crash.current starts with.
 func crashHeader(version string, now time.Time) string {
-	return fmt.Sprintf("=== Cloudy %s, %s/%s, started %s\n", version, runtime.GOOS, runtime.GOARCH, now.Format("2006-01-02 15:04:05 -0700"))
+	return fmt.Sprintf("=== Cloudy Lite %s, %s/%s, started %s\n", version, runtime.GOOS, runtime.GOARCH, now.Format("2006-01-02 15:04:05 -0700"))
 }
 
 // openCrashLog moves to crash.log what the last run added to

@@ -80,40 +80,21 @@ func (a *app) refitFloats() {
 	if len(areas) == 0 {
 		return
 	}
-	refit := func(win *mygo.Window, keepX, keepY *int) {
-		if win == nil {
-			return
-		}
-		b := win.Bounds()
-		x, y, ok := fitIn(areas, b.X, b.Y, b.Width, b.Height)
-		if !ok {
-			wa := areas[0]
-			x, y = wa.X+(wa.Width-b.Width)/2, wa.Y+wa.Height-b.Height-40
-		}
-		if x != b.X || y != b.Y {
-			win.SetPosition(x, y)
-			*keepX, *keepY = x, y
-		}
-	}
 	// The lyrics go back to where they were left, brought onto a screen:
 	// a game that changes the screen's resolution as it starts moves
 	// them, and they come back as it ends, where they were.
 	if a.deskWin != nil {
 		a.placeDesk(a.deskSpot(s.DeskX, s.DeskY))
 	}
-	refit(a.miniWin, &s.MiniX, &s.MiniY)
 }
 
 // resetFloatSpots forgets where the desktop lyrics and the mini window were
 // left, and puts those showing back in their first places.
 func (a *app) resetFloatSpots() {
 	s := &a.settings
-	s.DeskX, s.DeskY, s.MiniX, s.MiniY = 0, 0, 0, 0
+	s.DeskX, s.DeskY = 0, 0
 	if a.deskWin != nil {
 		a.placeDesk(a.deskSpot(0, 0))
-	}
-	if a.miniWin != nil {
-		a.miniWin.SetPosition(a.miniSpot(0, 0))
 	}
 	a.changed()
 }

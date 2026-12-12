@@ -25,115 +25,10 @@ func TestNowPlayingClosesAsOneLayer(t *testing.T) {
 	if !tt.HasText("待播清单") {
 		t.Fatal("now playing did not open")
 	}
-	// Mid-way out, it still covers the page and the sidebar alike.
 	a.nowPlaying = false
-	tt.Frame()
-	tt.Advance(60 * time.Millisecond)
-	tt.Frame()
-	img := tt.Image()
-	sx, sy := img.Bounds().Dx(), img.Bounds().Dy()
-	dark := func(x, y float32) bool {
-		r, g, b, _ := img.At(int(x*float32(sx)/1200), int(y*float32(sy)/800)).RGBA()
-		return (r+g+b)/3 < 0x9000
-	}
-	if !dark(900, 400) || !dark(100, 400) {
-		t.Errorf("page %v, sidebar %v: the closing layer should cover both", dark(900, 400), dark(100, 400))
-	}
-	tt.Advance(2 * time.Second)
 	tt.Frame()
 	if tt.HasText("待播清单") {
-		t.Error("now playing still shows after closing")
-	}
-}
-
-// The sidebar must be out of view before lyrics appear over the shared
-// glass, and stay out until those lyrics have faded on the way back.
-func TestGlobalGlassFadesPageBehindLyrics(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	a.settings.GlobalGlass = true
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "宝船", Duration: 200000}})
-	tt := ui.NewTester(a.view, 1100, 700)
-	tt.SetDark(true)
-	tt.SetVibrancy(true)
-	tt.Frame()
-	tt.Advance(time.Second)
-	nav, ok := tt.Find("最近播放")
-	if !ok {
-		t.Fatal("sidebar did not appear")
-	}
-	visible := func() bool {
-		img := tt.Image()
-		s := float32(img.Bounds().Dx()) / 1100
-		for y := int(nav.Y * s); y < int((nav.Y+nav.H)*s); y++ {
-			for x := int(nav.X * s); x < int((nav.X+nav.W)*s); x++ {
-				r, g, b, _ := img.At(x, y).RGBA()
-				if r+g+b > 3*0x9000 {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	if !visible() {
-		t.Fatal("sidebar text should be drawn at rest")
-	}
-	checkTransition := func(open bool) {
-		t.Helper()
-		a.nowPlaying = open
-		tt.Frame()
-		for elapsed := time.Duration(0); elapsed < npSettle; elapsed += 16 * time.Millisecond {
-			tt.Advance(16 * time.Millisecond)
-			if a.npK > 0.55 && a.npK < 0.68 {
-				if visible() {
-					t.Fatalf("sidebar text still shows while lyrics are visible (opening: %v)", open)
-				}
-				return
-			}
-		}
-		t.Fatal("playback view did not animate through the handover")
-	}
-	checkTransition(true)
-	tt.Advance(time.Second)
-	checkTransition(false)
-	tt.Advance(time.Second)
-	if !visible() {
-		t.Fatal("sidebar text did not come back")
-	}
-}
-
-// Finishing the opening animation, or starting to close, must not suddenly
-// reveal or dim a second glass backdrop under the playback page.
-func TestGlobalGlassNowPlayingDoesNotFlash(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	a.settings.GlobalGlass = true
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "宝船", Duration: 200000}})
-	a.pl.SetLyrics(nil)
-	tt := ui.NewTester(a.view, 1100, 700)
-	tt.SetDark(true)
-	tt.SetVibrancy(true)
-	tt.Frame()
-	a.nowPlaying = true
-	tt.Frame()
-	tt.Advance(600 * time.Millisecond)
-	if a.npK != 1 {
-		t.Fatalf("expected playback view at full size, got %v", a.npK)
-	}
-	backdrop := func() uint8 {
-		img := tt.Image()
-		return img.RGBAAt(img.Bounds().Dx()*9/10, img.Bounds().Dy()*3/4).A
-	}
-	before := backdrop()
-	tt.Advance(80 * time.Millisecond)
-	after := backdrop()
-	if after != before {
-		t.Errorf("the backdrop jumped as opening settled: %d to %d", before, after)
-	}
-	a.nowPlaying = false
-	tt.Frame()
-	if first := backdrop(); first != after {
-		t.Errorf("the backdrop jumped on the first closing frame: %d to %d", after, first)
+		t.Error("now playing did not close instantly")
 	}
 }
 
@@ -167,8 +62,8 @@ func TestQueueStaysAsATrackIsPlayed(t *testing.T) {
 // The app chooses Now Playing's pane before it makes the player: it
 // crashed on start when the choice asked the player what played.
 func TestLyricsPaneBeforePlayer(t *testing.T) {
-	a := &app{settings: settings{LyricsStage: true}}
-	if pane := a.lyricsPaneChosen(); pane != paneStage {
+	a := &app{}
+	if pane := a.lyricsPaneChosen(); pane != paneLyrics {
 		t.Errorf("pane %d", pane)
 	}
 }
@@ -232,7 +127,7 @@ func TestCmdNumberChoosesTab(t *testing.T) {
 		keys  []int // from 1, 0 for the last tab
 		panes []int
 	}{
-		{netease.Track{ID: 1, Name: "宝船", Duration: 200000}, []int{5, 3, 2, 1}, []int{paneWall, paneAnalysis, paneStage, paneLyrics}},
+		{netease.Track{ID: 1, Name: "宝船", Duration: 200000}, []int{3, 2, 1}, []int{paneWall, paneQueue, paneLyrics}},
 		{netease.Track{ID: 2, Name: "节目", ProgramID: 9, Duration: 200000}, []int{0, 1}, []int{paneQueue, paneProgram}},
 	} {
 		a := newTestApp()
@@ -276,7 +171,7 @@ func TestNowPlayingTabsStayPut(t *testing.T) {
 	if !ok {
 		t.Fatal("no 歌词 tab")
 	}
-	for _, tab := range []string{"律动", "待播清单", "选歌", "歌词"} {
+	for _, tab := range []string{"待播清单", "选歌", "歌词"} {
 		tt.Click(tab)
 		settle()
 		if a.npPane == paneLyrics && tab != "歌词" {
@@ -286,7 +181,7 @@ func TestNowPlayingTabsStayPut(t *testing.T) {
 			t.Errorf("on %s the 歌词 tab is at %v,%v, was at %v,%v", tab, r.X, r.Y, first.X, first.Y)
 		}
 	}
-	for _, pane := range []int{paneStage, paneLyrics} {
+	for _, pane := range []int{paneLyrics} {
 		a.npPane = pane
 		a.comments.loaded, a.comments.total = true, 0
 		settle()

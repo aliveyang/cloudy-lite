@@ -27,35 +27,9 @@ type mineSidebar struct {
 	to      int
 }
 
-// sideRowPlace is where a row of the listener's playlists was laid out
-// last, and in which order of them, for it to glide from there as the
-// order changes rather than jump (as songs do in a playlist, trackRowShift).
-type sideRowPlace struct {
-	top   float32
-	order uint64
-}
-
-// sideRowShift is how far row, laid out at top in the order order, is moved
-// off its place: part of a row's step, to make room for one dragged past
-// it, gliding there; after the order changed, from where it showed to its
-// new place. One in the hand (follow) is where the pointer has it.
-func (a *app) sideRowShift(row ui.Element, top, part float32, order uint64, follow bool) float32 {
-	place := ui.Local(row, "side-place", func() sideRowPlace { return sideRowPlace{top, order} })
-	defer func() { *place = sideRowPlace{top, order} }()
-	if follow || a.motion != motionFull {
-		row.Jump("side-shift", part)
-		return part
-	}
-	anim := ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.CubicBezier(0.22, 0.8, 0.25, 1)}
-	if a.mineSidebar.drag != 0 {
-		anim = motionLand
-	}
-	shift := row.AnimateTo("side-shift", part, anim)
-	if place.order != order && place.top != top {
-		row.Jump("side-shift", shift+place.top-top)
-		shift = row.AnimateTo("side-shift", part, motionLand)
-	}
-	return shift
+// sideRowShift is how far row is moved off its place: part of a row's step.
+func (a *app) sideRowShift(row ui.Element, part float32) float32 {
+	return row.Jump("side-shift", part)
 }
 
 // sideOrderPrint tells one order of playlists from another.
@@ -180,11 +154,8 @@ func (a *app) minePlaylistRow(c *ui.Context, pl *netease.Playlist, sortable bool
 	if lifted {
 		row.Absolute().Left(0).Right(0).Top(top)
 	}
-	shift := a.sideRowShift(row, top, part, order, lifted)
+	shift := a.sideRowShift(row, part)
 	lift := b2f(lifted)
-	if a.motion != motionOff {
-		lift = clamp01(row.AnimateTo("lift", lift, motionFast))
-	}
 	// A solid sheet under it, not glass, which is laid over what is in it,
 	// painted under its row as positioned elements paint over it: in the
 	// hand it hides the rows it passes; it fades only as it settles, where
@@ -199,7 +170,6 @@ func (a *app) minePlaylistRow(c *ui.Context, pl *netease.Playlist, sortable bool
 		row.Draw(func(pt *ui.Painter, r ui.Rect) {
 			reach := lift * 4
 			k := ui.Rect{X: r.X - reach, Y: r.Y - lift, W: r.W + 2*reach, H: r.H + 2*lift}
-			pt.Shadow(k, 10, 0, 8*lift, 22*lift, -8, ui.RGBA(0, 0, 0, 0.3*lift*sheet))
 			pt.Fill(k, fill.Alpha(float32(fill.A)/255*sheet), 10)
 			pt.Stroke(k, edge.Alpha(float32(edge.A)/255*sheet), 10, 0.5)
 		})
@@ -301,8 +271,6 @@ func (a *app) finishMinePlaylistDrag(c *ui.Context, rows ui.Element, lists []net
 	to := drag.to
 	pointerY := box.Y + y
 	inside := box.X+x >= view.X && box.X+x < view.X+view.W && pointerY >= view.Y && pointerY < view.Y+view.H
-	// Being dragged, it is drawn again as the pointer moves.
-	c.AnimationFrame()
 	if drag.released {
 		drag.drag, drag.released = 0, false
 		if inside && from != to {

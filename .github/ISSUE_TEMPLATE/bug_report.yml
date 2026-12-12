@@ -10,9 +10,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: Cloudy 版本
+      label: Cloudy Lite 版本
       description: 在 设置 → 关于 里可以看到
-      placeholder: 例如 1.2.17
+      placeholder: 例如 1.6.0
     validations:
       required: true
   - type: dropdown
@@ -22,11 +22,22 @@ body:
       options:
         - Windows 11
         - Windows 10
-        - macOS
-        - Linux
-        - Android
     validations:
       required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: 电脑配置
+      description: CPU、核显型号、内存大小，例如 i5-8250U / UHD 620 / 8 GB
+      placeholder: i5-8250U / UHD 620 / 8 GB
+    validations:
+      required: true
+  - type: input
+    id: usage
+    attributes:
+      label: 资源占用
+      description: 问题出现时任务管理器里 Cloudy Lite 的 CPU / 内存 / GPU 大约多少
+      placeholder: CPU 8% / 内存 180 MB / GPU 5%
   - type: textarea
     id: what
     attributes:

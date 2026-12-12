@@ -41,7 +41,7 @@ func TestDeckLookFrames(t *testing.T) {
 		a.settings.DeckOff = []string{"fm", "radar", "week"}
 		cover := func(url string, c [2]string) {
 			img := deckLookCover(ui.Hex(c[0]), ui.Hex(c[1]))
-			art := &artwork{bmp: ui.NewBitmap(img), backdrop: ui.NewBitmap(img), tint: ui.Hex(c[0]), palette: []ui.Color{ui.Hex(c[0]).Mix(ui.Hex(c[1]), 0.4)}, light: meanLight(img), used: time.Now(), size: 1}
+			art := &artwork{bmp: ui.NewBitmap(img), tint: ui.Hex(c[0]), used: time.Now(), size: 1}
 			for _, key := range []string{netease.Sized(url, 600), netease.Sized(url, 600) + "#backdrop"} {
 				a.art.add(key, art)
 			}

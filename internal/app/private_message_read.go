@@ -88,15 +88,6 @@ func (a *app) markPrivateRead(chat *privateChat) {
 	} else {
 		return
 	}
-	if chat.arriving[message] != nil {
-		first, last := chat.history.Visible()
-		for i := max(0, first); i <= last && i < len(chat.historyRows); i++ {
-			row := chat.historyRows[i]
-			if row.key.kind == privateHistoryMessage && row.key.message == message {
-				return // Wait for the visible incoming row to finish entering.
-			}
-		}
-	}
 	key := privateReadKey{message: message, time: msgTime, gen: chat.gen, epoch: d.epoch}
 	if chat.read.attempt != nil && *chat.read.attempt == key {
 		return // Failure retries on reopening/loading, not on every UI frame.

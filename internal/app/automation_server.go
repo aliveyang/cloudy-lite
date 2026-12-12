@@ -16,8 +16,8 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// Cloudy listens on a Unix socket in the listener's temporary folder
-// (cloudy-automation.sock), which only their account can open, for as long
+// Cloudy Lite listens on a Unix socket in the listener's temporary folder
+// (cloudy-lite-automation.sock), which only their account can open, for as long
 // as it runs: there, as the single-instance lock's, since Windows refuses
 // Unix sockets in other folders of some profiles (bind or connect fails
 // with WSAEINVAL under AppData\Roaming and AppData\Local). The
@@ -53,7 +53,7 @@ func prepareIsolatedProfile() error {
 	isolatedProfile = true
 	// Its own name, for its own single-instance lock beside the listener's
 	// Cloudy.
-	mygo.App.SetName("Cloudy MCP Test " + id)
+	mygo.App.SetName("Cloudy Lite MCP Test " + id)
 	for name, sub := range map[mygo.PathName]string{
 		mygo.PathUserData: "app", mygo.PathCache: "cache", mygo.PathLogs: "logs",
 		mygo.PathDownloads: "downloads", mygo.PathMusic: "music", mygo.PathTemp: "temp",
@@ -81,7 +81,7 @@ func automationSocket() (string, error) {
 	if p := os.Getenv("CLOUDY_AUTOMATION_SOCKET"); p != "" {
 		return p, nil
 	}
-	return filepath.Join(os.TempDir(), "cloudy-automation.sock"), nil
+	return filepath.Join(os.TempDir(), "cloudy-lite-automation.sock"), nil
 }
 
 // automationServer is the socket tools operate the app through.

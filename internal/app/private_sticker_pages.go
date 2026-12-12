@@ -181,7 +181,7 @@ func (a *app) privateStickerPageAnswered(account, epoch int, group, cursor strin
 			warm = 1
 		}
 		for _, sticker := range page.Items[:min(warm, len(page.Items))] {
-			a.privateStickerArtwork(sticker, false)
+			a.privateStickerArtwork(sticker)
 		}
 		if cursor != "" {
 			page.Items = append(p.pages[group].Items, page.Items...)

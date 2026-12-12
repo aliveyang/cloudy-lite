@@ -13,8 +13,8 @@ func holderOf(names []string) string {
 	for _, n := range names {
 		n = strings.ToLower(strings.TrimSuffix(filepath.Base(n), filepath.Ext(n)))
 		switch {
-		case n == "cloudy" || strings.HasPrefix(n, "cloudy "):
-			return "另一个 Cloudy"
+		case n == "cloudy" || n == "cloudy-lite" || strings.HasPrefix(n, "cloudy ") || strings.HasPrefix(n, "cloudy-lite "):
+			return "另一个 Cloudy Lite"
 		case n == "cloudmusic":
 			netease = true
 		}

@@ -12,8 +12,6 @@ import (
 func TestBackKeepsPlaylistScroll(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.settings.Smoke = false
-	a.settings.BarSpin = false
 	tracks := entranceTracks(200, false)
 	pl := route{page: pagePlaylist, id: 7}
 	a.playlists[7] = &netease.Playlist{ID: 7, Name: "Tall Playlist", Tracks: tracks, TrackCount: len(tracks)}

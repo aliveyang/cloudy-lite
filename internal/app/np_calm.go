@@ -45,8 +45,8 @@ func (st *npCalmState) foldedTotal() float32 {
 	return sum
 }
 
-// npCalmness is how calm Now Playing is, 0 to 1, animated, for root, the
-// view: it hides the pointer while calm over it.
+// npCalmness is how calm Now Playing is, 0 or 1, for root, the view: it
+// hides the pointer while calm over it.
 func (a *app) npCalmness(c *ui.Context, root ui.Element, pointerIn bool) float32 {
 	st := &a.more.npCalm
 	now := c.Now()
@@ -87,26 +87,8 @@ func (a *app) npCalmness(c *ui.Context, root ui.Element, pointerIn bool) float32
 	if calm {
 		target = 1
 	}
-	// Calming is slow and even, nothing in a hurry; waking is quicker, for
-	// the controls to be there as soon as they are wanted, but not abrupt.
-	anim := ui.Animation{Duration: 1100 * time.Millisecond, Ease: npCalmEase}
-	if !calm {
-		anim = ui.Animation{Duration: 800 * time.Millisecond, Ease: npWakeEase}
-	}
-	if a.motion == motionOff {
-		anim = ui.Animation{}
-	}
-	return root.AnimateTo("calm", target, anim)
+	return root.Jump("calm", target)
 }
-
-// npCalmEase starts and ends gently; npWakeEase starts sooner, for the
-// controls to answer the pointer, but not with the jump of motionEase,
-// whose first frames did most of the way (the layout, which follows only
-// part of the curve, went in a tenth of a second).
-var (
-	npCalmEase = ui.CubicBezier(0.45, 0, 0.2, 1)
-	npWakeEase = ui.CubicBezier(0.3, 0, 0.15, 1)
-)
 
 // npCalmFade is how far the controls have faded at calmness k: they are
 // gone by its middle, before anything moves much.

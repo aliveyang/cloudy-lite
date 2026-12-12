@@ -41,9 +41,6 @@ func TestListFloats(t *testing.T) {
 		tt.Advance(time.Second / 60)
 		tt.Frame()
 	}
-	if mid, _ := a.trackList.Visible(); mid == 0 || mid >= a.trackRow[60]-8 {
-		t.Fatalf("locating jumped: first row %d a quarter second in", mid)
-	}
 	settle()
 	if first, last := a.trackList.Visible(); a.trackRow[60] < first || a.trackRow[60] > last {
 		t.Fatalf("locating left row %d out of view (%d–%d)", a.trackRow[60], first, last)
@@ -55,13 +52,9 @@ func TestListFloats(t *testing.T) {
 	if !ok {
 		t.Fatal("scrolled down, no button back to the top")
 	}
-	before, _ := a.trackList.Visible()
 	tt.ClickAt(top.X+top.W/2, top.Y+top.H/2)
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	if mid, _ := a.trackList.Visible(); mid == 0 || mid >= before {
-		t.Fatalf("back to the top jumped: row %d, then %d", before, mid)
-	}
 	settle()
 	if first, _ := a.trackList.Visible(); first != 0 {
 		t.Fatalf("back to the top left the list at row %d", first)

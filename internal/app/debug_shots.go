@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/netease"
 )
@@ -48,10 +47,6 @@ func init() {
 				mygo.RunOnMain(func() {
 					a.win.SetAlwaysOnTop(true)
 					a.win.Show()
-					// NM_SMOKE=0 and NM_NOTCH=0 turn them off, to measure them.
-					a.settings.Smoke = os.Getenv("NM_SMOKE") != "0"
-					a.settings.Notch = os.Getenv("NM_NOTCH") != "0"
-					a.notch.setEnabled(a.settings.Notch)
 				})
 				for range 40 {
 					var n int
@@ -88,12 +83,8 @@ func init() {
 					return
 				}
 				if long := os.Getenv("NM_LONG"); long != "" {
-					// Each pane for a while, as one listens: a mark every 5 s.
-					// NM_LONG=stage shows only the stage.
-					panes := []int{paneLyrics, paneStage}
-					if long == "stage" {
-						panes = panes[1:]
-					}
+					// The lyrics for a while, as one listens: a mark every 5 s.
+					panes := []int{paneLyrics}
 					for _, pane := range panes {
 						step(0, func() { a.nowPlaying, a.npPane = true, pane })
 						for i := range 4 {
@@ -136,12 +127,6 @@ func init() {
 							}()
 						}
 					}
-					mark(fmt.Sprint("stage", round))
-					step(0, func() { a.nowPlaying, a.npPane = true, paneStage })
-					time.Sleep(4 * time.Second)
-					mark(fmt.Sprint("shut", round))
-					step(0, func() { a.nowPlaying = false })
-					time.Sleep(2 * time.Second)
 				}
 				mark("end")
 				mygo.RunOnMain(mygo.App.Quit)
@@ -299,13 +284,6 @@ func init() {
 					time.Sleep(2500 * time.Millisecond)
 					memMark(fmt.Sprint("desk", round))
 				}
-				for round := range 6 {
-					step(0, a.showMini)
-					time.Sleep(3 * time.Second)
-					step(0, a.closeMini)
-					time.Sleep(3 * time.Second)
-					memMark(fmt.Sprint("mini", round))
-				}
 				// All of them in quick turns, as a listener trying them does.
 				for round := range 8 {
 					step(0, openNP)
@@ -314,10 +292,6 @@ func init() {
 					time.Sleep(800 * time.Millisecond)
 					step(0, a.toggleDeskLyrics)
 					time.Sleep(1200 * time.Millisecond)
-					step(0, a.showMini)
-					time.Sleep(1500 * time.Millisecond)
-					step(0, a.closeMini)
-					time.Sleep(1500 * time.Millisecond)
 					step(0, a.toggleDeskLyrics)
 					time.Sleep(1000 * time.Millisecond)
 					memMark(fmt.Sprint("mixed", round))
@@ -376,7 +350,7 @@ func init() {
 				visit := func(r route) {
 					step(0, func() { a.open(r) })
 					time.Sleep(2500 * time.Millisecond)
-					step(0, func() { a.pageScroll.ScrollTo(0, 100000, ui.Smooth) })
+					step(0, func() { a.pageScroll.ScrollTo(0, 100000, motionInstant) })
 					time.Sleep(1500 * time.Millisecond)
 				}
 				var routes []route
@@ -406,7 +380,7 @@ func init() {
 				for i, q := range []string{"周杰伦", "陈奕迅", "林俊杰", "邓紫棋", "五月天", "钢琴", "lofi", "爵士"} {
 					step(0, func() { a.searchFor(route{page: pageSearch, query: q, kind: netease.SearchSongs}) })
 					time.Sleep(3 * time.Second)
-					step(0, func() { a.pageScroll.ScrollTo(0, 100000, ui.Smooth) })
+					step(0, func() { a.pageScroll.ScrollTo(0, 100000, motionInstant) })
 					time.Sleep(1500 * time.Millisecond)
 					memMark(fmt.Sprint("search", i))
 				}
@@ -481,19 +455,14 @@ func init() {
 				step(0, func() { a.open(route{page: pageUser, id: a.profile.UserID}) })
 				time.Sleep(4 * time.Second)
 				shot("p-profile", a.win)
-				step(0, func() { a.pageScroll.ScrollTo(0, 100000, ui.Smooth) })
+				step(0, func() { a.pageScroll.ScrollTo(0, 100000, motionInstant) })
 				time.Sleep(2 * time.Second)
 				shot("p-follows", a.win)
 				mygo.RunOnMain(mygo.App.Quit)
 				return
 			}
 			time.Sleep(5 * time.Second)
-			mygo.RunOnMain(func() {
-				x, y, w, h := windowFrame(a.notch.win.NativeHandle())
-				println("notch frame", int(x), int(y), int(w), int(h))
-			})
 			shot("1-home", a.win)
-			shot("1-notch-idle", a.notch.win)
 			step(0, func() { a.open(route{page: pageCharts}) })
 			time.Sleep(time.Second)
 			shot("2-charts", a.win)
@@ -508,10 +477,6 @@ func init() {
 			})
 			time.Sleep(5 * time.Second)
 			shot("4-playing", a.win)
-			shot("4-notch-compact", a.notch.win)
-			step(0, func() { a.notch.open = true; a.notch.lastInside = time.Now().Add(time.Hour) })
-			time.Sleep(2 * time.Second)
-			shot("5-notch-open", a.notch.win)
 			step(0, func() { a.nowPlaying = true })
 			time.Sleep(4 * time.Second)
 			shot("6-now-playing", a.win)

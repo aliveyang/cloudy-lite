@@ -4,7 +4,6 @@ import (
 	"math"
 	"time"
 
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
@@ -24,10 +23,6 @@ const (
 	wallGap   = 14
 	wallPitch = wallTile + wallGap
 )
-
-// wallGlide is how the wall glides on once thrown, and to the song
-// playing.
-var wallGlide = ui.Animation{Spring: ui.SpringOptions{Duration: 800 * time.Millisecond}}
 
 // wallState is the wall as the pointer and the trackpad move it.
 type wallState struct {
@@ -106,23 +101,6 @@ func (a *app) wallPane(c *ui.Context, tr *netease.Track, art *artwork, accent ui
 	const frost, foot = 72, 112
 	wallY := top + songH - frost/2
 	a.wall(c, wallY, w, h-wallY, frost, foot, frost)
-	// Up into the frost, covers blur more and more and fade into the
-	// backdrop, painted again over them, opaque by the frost's top: there
-	// it shows what shows above it, so that no edge does.
-	ui.Box(c.Key("wall-frost")).Absolute().Top(wallY).Left(0).Right(0).Height(frost).PassThrough().
-		Material(glass.Blur{Radius: 16, Mask: &ui.LinearGradient{From: ui.RGB(0, 0, 0), To: ui.Transparent, Angle: 180}}).
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			a.backdropOver(p, ui.Rect{W: w, H: h}, r, func(t float32) float32 {
-				return 1 - smoothstep(0.1, 0.85, t)
-			})
-		})
-	// Down under the controls, they blur and fade most of the way, for
-	// the controls to read over them.
-	ui.Box(c.Key("wall-foot")).Absolute().Left(0).Right(0).Bottom(0).Height(foot).PassThrough().
-		Material(glass.Blur{Radius: 14, Mask: &ui.LinearGradient{From: ui.RGB(0, 0, 0), To: ui.Transparent, Angle: 0}}).
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			a.backdropOver(p, ui.Rect{W: w, H: h}, r, func(t float32) float32 { return 0.7 * smoothstep(0, 0.9, t) })
-		})
 	a.wallSong(c, tr, art, top, songH)
 	a.wallBar(c, accent)
 	tabs := npTabsRow(c, w)
@@ -143,12 +121,7 @@ func (a *app) wallSong(c *ui.Context, tr *netease.Track, art *artwork, top, h fl
 		// Not Now Playing's cover, which the pointer tilts and flings: here
 		// the wall is what the pointer moves.
 		size := h - 48
-		cov := ui.Box(c.Key(coverKey{tr.ID, 0})).Size(size, size).Radius(14).Shadow(0, 24, 50, -12, ui.RGBA(0, 0, 0, 0.55))
-		scale := float32(1)
-		if !pl.Playing() {
-			scale = 0.92
-		}
-		cov.AnimatePose(ui.Pose{Scale: scale}, ui.Animation{Spring: ui.SpringOptions{Duration: 600 * time.Millisecond, Bounce: 0.25}})
+		cov := ui.Box(c.Key(coverKey{id: tr.ID})).Size(size, size).Radius(14)
 		in := artIn(cov, bitmap(art))
 		if in < 1 {
 			cov.Background(white.Alpha(0.08))
@@ -220,11 +193,6 @@ func (a *app) wall(c *ui.Context, y, w, h, top, foot, frost float32) {
 		ws.off = subPoint(l.centre(foundAt, w, h, top, foot), ws.pan)
 		f.shown = foundAt
 	}
-	glide := wallGlide
-	if a.motion == motionOff {
-		glide = ui.Animation{Duration: time.Millisecond}
-	}
-
 	// Covers go only into the frost, never past it over the song: the area
 	// clips them, standing still as they move in it.
 	area := ui.Box(c.Key("wall")).Absolute().Top(y).Left(0).Right(0).Bottom(0).Clip()
@@ -246,16 +214,10 @@ func (a *app) wall(c *ui.Context, y, w, h, top, foot, frost float32) {
 		plane := ui.Box(c.Key("wall-plane")).Absolute().Top(0).Left(0).
 			Size(float32(l.cols)*wallPitch, float32(l.rows)*wallPitch).
 			Translate(ws.pan.X, ws.pan.Y).
-			Draggable(&ws.off, ui.DraggableOptions{Bounds: &bounds, Snap: func(p ui.Point) ui.Point { return p }, Animation: glide})
+			Draggable(&ws.off, ui.DraggableOptions{Bounds: &bounds, Rigid: true, Animation: motionInstant})
 		ws.shown = plane.DragOffset()
 		at := addPoint(ws.shown, ws.pan)
-		// The rows sway while the song plays, and settle while it is paused.
-		swaying := pl.Playing() && !c.Preferences().ReduceMotion
-		now := c.Now()
-		if swaying {
-			_, turn := rowSwayTarget(0, now)
-			c.After(turn)
-		}
+		// Lite keeps the wall still while the song plays.
 		// The covers take no press of their own, which would keep it from
 		// dragging the wall: the wall finds the one under the pointer, in
 		// the row under it, where that row showed in the last frame. Not one
@@ -269,9 +231,9 @@ func (a *app) wall(c *ui.Context, y, w, h, top, foot, frost float32) {
 		planeX := plane.Bounds().X
 		hover := -1
 		pressed := plane.Pressed()
-		// Only the covers in view, or nearly, as far as the rows sway.
-		c0 := max(0, int(math.Floor(float64((-at.X-wallSway)/wallPitch))))
-		c1 := min(l.cols-1, int(math.Floor(float64((w-at.X+wallSway)/wallPitch))))
+		// Only the covers in view, or nearly.
+		c0 := max(0, int(math.Floor(float64((-at.X-wallTile)/wallPitch))))
+		c1 := min(l.cols-1, int(math.Floor(float64((w-at.X+wallTile)/wallPitch))))
 		r0 := max(0, int(math.Floor(float64(-at.Y/wallPitch))))
 		r1 := min(l.rows-1, int(math.Floor(float64((h-at.Y)/wallPitch))))
 		plane.Children(func() {
@@ -283,12 +245,6 @@ func (a *app) wall(c *ui.Context, y, w, h, top, foot, frost float32) {
 				// A row sways as a pose, in frames that only paint.
 				row := ui.Box(c.Key(wallRow(r))).Absolute().Top(float32(r)*wallPitch).Left(0).
 					Size(float32(l.cols)*wallPitch, wallTile)
-				if swaying {
-					to, _ := rowSwayTarget(r, now)
-					row.AnimatePose(ui.Pose{X: to}, ui.Animation{Duration: wallSwayHalf, Ease: ui.EaseInOut})
-				} else {
-					row.AnimatePose(ui.Pose{}, ui.Animation{Spring: ui.SpringOptions{Duration: 1200 * time.Millisecond}})
-				}
 				if r == pointRow {
 					x := pointX
 					if b := row.Bounds(); b.W > 0 {
@@ -341,25 +297,6 @@ func (a *app) wall(c *ui.Context, y, w, h, top, foot, frost float32) {
 // wallRow keys a row of the wall.
 type wallRow int
 
-// How far the rows sway across, either way, and how long one takes to
-// sway from one side to the other.
-const (
-	wallSway     = 36
-	wallSwayHalf = 7 * time.Second
-)
-
-// rowSwayTarget returns the side row r sways to at now, rows next to each
-// other going opposite ways, and when it turns for the other.
-func rowSwayTarget(r int, now time.Time) (float32, time.Duration) {
-	half := int64(wallSwayHalf)
-	k := now.UnixNano() / half
-	to := float32(wallSway)
-	if (k+int64(r))%2 != 0 {
-		to = -to
-	}
-	return to, time.Duration(half - now.UnixNano()%half)
-}
-
 // wallLook is how a cover of the wall shows: the song playing ringed, the
 // one under the pointer saying what it is, and searched, those that match
 // glowing, the one the wall is at the most, and the others dim.
@@ -377,12 +314,12 @@ func (a *app) wallTile(c *ui.Context, tr *netease.Track, i int, x float32, look 
 	}
 	tile := ui.Box(c.Key(i)).Absolute().Left(x).Top(0).Size(wallTile, wallTile).Radius(14).
 		Label(tr.Name)
-	tile.AnimatePose(ui.Pose{Scale: look.lift}, ui.Animation{Spring: ui.SpringOptions{Duration: 400 * time.Millisecond, Bounce: 0.2}})
+	tile.Scale(look.lift, look.lift)
 	if !tr.Playable() {
 		tile.Opacity(0.4)
 	}
 	if playing {
-		tile.Shadow(0, 14, 30, -8, ui.RGBA(0, 0, 0, 0.6))
+		tile.Border(1.5, white.Alpha(0.5))
 	}
 	tile.Children(func() {
 		if a.wallState.find.used {
@@ -394,7 +331,7 @@ func (a *app) wallTile(c *ui.Context, tr *netease.Track, i int, x float32, look 
 		if look.dim {
 			fade = 1 - wallDim
 		}
-		art.AnimatePose(ui.Pose{Fade: fade}, a.wallFade())
+		art.Opacity(1 - fade)
 		art.Children(func() { a.cover(c, tr.Album.PicURL, 240, wallTile, 14) })
 		if look.caption {
 			// Its name and artists over a shade along its foot, on the
@@ -439,7 +376,3 @@ func addPoint(p, q ui.Point) ui.Point { return ui.Point{X: p.X + q.X, Y: p.Y + q
 func subPoint(p, q ui.Point) ui.Point { return ui.Point{X: p.X - q.X, Y: p.Y - q.Y} }
 
 // smoothstep goes from 0 at a to 1 at b, easing in and out.
-func smoothstep(a, b, t float32) float32 {
-	t = clamp01((t - a) / (b - a))
-	return t * t * (3 - 2*t)
-}

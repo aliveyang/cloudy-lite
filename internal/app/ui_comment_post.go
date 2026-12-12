@@ -131,7 +131,7 @@ func (a *app) sendComment(cs *commentState) {
 			cs.total++
 			// It shows first of the latest, which come to it.
 			cs.showNewest(true)
-			cs.scrollNew.ScrollTo(0, 0, motionPage)
+			cs.scrollNew.X, cs.scrollNew.Y = 0, 0
 		})
 	}()
 }

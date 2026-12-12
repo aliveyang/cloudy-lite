@@ -57,8 +57,7 @@ func TestPrivateHistoryRemovesDeletedMessages(t *testing.T) {
 			if _, visible := tt.Find(middle.Text()); !visible || len(chat.messages) != 3 {
 				t.Fatal("a failed refresh removed a message")
 			}
-			chat.arriving = map[privateMessageIdentity]*privateBubbleEntrance{privateMessageID(middle): {}}
-			if !reply(page, nil) || chat.historyRows != nil || len(chat.arriving) != 0 || len(chat.messages) != 2 {
+			if !reply(page, nil) || chat.historyRows != nil || len(chat.messages) != 2 {
 				t.Fatal("deleting B did not invalidate rows and discard only its entrance")
 			}
 			tt.Frame()
@@ -82,7 +81,7 @@ func TestPrivateHistoryRemovesDeletedMessages(t *testing.T) {
 			}
 			reply(netease.PrivateHistoryPage{Items: []netease.PrivateMessage{}, Authoritative: true}, nil)
 			tt.Frame()
-			if len(chat.messages) != 0 || len(chat.arriving) != 0 || !slices.ContainsFunc(chat.historyRows, func(row privateHistoryEntry) bool {
+			if len(chat.messages) != 0 || !slices.ContainsFunc(chat.historyRows, func(row privateHistoryEntry) bool {
 				return row.key.kind == privateHistoryEmpty
 			}) {
 				t.Fatal("complete empty history did not show the empty row")

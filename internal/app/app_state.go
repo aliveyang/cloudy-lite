@@ -91,15 +91,9 @@ type settingsView struct {
 	query        string
 	searchBox    ui.Handle
 	searchScroll ui.ScrollState
-	dirty        bool                   // a slider moved, and the settings are not kept yet
-	accentDraft  accentPick             // the color well open, and the color it shows
-	fontPick     fontPicker             // the dialog of the system's fonts
-	fontLang     int                    // the language of the fonts the settings show (fontLangs)
-	confirmGlass bool                   // asking before enabling global liquid glass
-	materialOpen bool                   // the parts of the material show, to set each
-	latentOpen   bool                   // the rows that set 隐现 out show
-	thumbs       map[string]*sceneThumb // the backdrops' pictures on their cards
-	preview      npPreview              // Now Playing in small, at the head of its page
-	viewTop      float32                // the top of the page's view, as last laid out
-	glassPv      npPreview              // the glass in small, over the two sliders that set it
+	dirty        bool       // a slider moved, and the settings are not kept yet
+	accentDraft  accentPick // the color well open, and the color it shows
+	fontPick     fontPicker // the dialog of the system's fonts
+	fontLang     int        // the language of the fonts the settings show (fontLangs)
+	viewTop      float32    // the top of the page's view, as last laid out
 }

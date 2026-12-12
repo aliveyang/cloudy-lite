@@ -271,25 +271,18 @@ func (a *app) deskMoreView(c *ui.Context) {
 	a.floatTheme(c)
 	s, m := &a.settings, &a.desk.more
 	lamp := a.deskLookOf("glass").sung
-	fade := ui.Animation{Duration: 140 * time.Millisecond}
+	fade := motionHover
 	lines, _ := a.shownLyrics()
 	hasTrans, hasRoman := false, false
 	for _, l := range lines {
 		hasTrans = hasTrans || l.Translation != ""
 		hasRoman = hasRoman || l.Roman != ""
 	}
-	// It comes in from a little lower and smaller, once.
 	m.frames++
-	pose := ui.Pose{}
-	if m.frames <= 1 {
-		pose = ui.Pose{Y: 10, Scale: 0.97, Fade: 1}
-		c.AnimationFrame()
-	}
 
 	ui.Box(c.Key("edge")).Fill().Padding(deskMoreEdge).Children(func() {
 		card := ui.Column(c.Key("card")).Fill().Radius(26).Background(a.miniSurface().Alpha(0.97)).
-			Border(1, white.Alpha(0.12)).Shadow(0, 12, 32, -10, ui.RGBA(0, 0, 0, 0.6)).Clip()
-		card.AnimatePose(pose, ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.14}})
+			Border(1, white.Alpha(0.12)).Clip()
 		card.Children(func() {
 			// A glow of the lyrics' color at the top, faint.
 			ui.Box(c.Key("glow")).Absolute().Left(0).Right(0).Top(0).Height(120).
@@ -310,15 +303,6 @@ func (a *app) deskMoreView(c *ui.Context) {
 				a.deskGroup(c, "显示", func(rule func()) {
 					a.deskToggle(c, "next", "下一句", "没有翻译时在下方预告下一句", &s.DeskNext, false, lamp)
 					rule()
-					a.deskToggleDo(c, "words", "整行亮起", "当前这一句整句一起亮起；关闭时唱到哪里亮到哪里", !s.DeskWords, lamp, func(on bool) {
-						s.DeskWords = !on
-						a.deskMoreSet(false)
-					})
-					rule()
-					a.deskToggleDo(c, "swap", "换句动画", "新的一句从下方浮上，上一句向上淡出", !s.DeskStill, lamp, func(on bool) {
-						s.DeskStill = !on
-						a.deskMoreSet(false)
-					})
 					rule()
 					a.deskToggle(c, "hide", "停止播放时隐藏", "继续播放时自动出现", &s.DeskHideStopped, false, lamp)
 					if runtime.GOOS == "windows" {
@@ -359,7 +343,7 @@ func (a *app) deskMoreView(c *ui.Context) {
 // deskMoreHead is the panel's head: what it is, over what it does, and a
 // button that closes it.
 func (a *app) deskMoreHead(c *ui.Context, lamp ui.Color) {
-	fade := ui.Animation{Duration: 140 * time.Millisecond}
+	fade := motionHover
 	ui.Row(c.Key("head")).Padding(16, 14, 10, 16).Gap(11).AlignItems(ui.Center).Children(func() {
 		ui.Box(c.Key("tile")).Size(34, 34).Radius(8).Center().Background(lamp.Alpha(0.18)).
 			Border(1, lamp.Alpha(0.3)).TextColor(lamp).Children(func() {
@@ -401,7 +385,7 @@ func (a *app) deskGroup(c *ui.Context, heading string, body func(rule func())) {
 
 // deskToggle is a row of a group that turns a setting on or off.
 func (a *app) deskToggle(c *ui.Context, key, label, note string, on *bool, fit bool, lamp ui.Color) {
-	fade := ui.Animation{Duration: 140 * time.Millisecond}
+	fade := motionHover
 	b := ui.ButtonBase(c.Key(key)).Padding(9, 10).Gap(12).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(label)
 	bg := ui.Transparent
 	if b.Hovered() {
@@ -424,7 +408,7 @@ func (a *app) deskToggle(c *ui.Context, key, label, note string, on *bool, fit b
 
 // deskSwitch is a switch, on or off, lit in lamp.
 func (a *app) deskSwitch(c *ui.Context, on bool, lamp ui.Color) {
-	fade := ui.Animation{Duration: 180 * time.Millisecond}
+	fade := motionHover
 	track := ui.Box(c.Key("switch")).Size(38, 22).Radius(999).Shrink(0).PassThrough()
 	bg, edge, x := white.Alpha(0.12), white.Alpha(0.1), float32(0)
 	if on {
@@ -432,8 +416,7 @@ func (a *app) deskSwitch(c *ui.Context, on bool, lamp ui.Color) {
 	}
 	track.Background(track.AnimateColor("bg", bg, fade)).Border(1, track.AnimateColor("edge", edge, fade)).Children(func() {
 		ui.Box(c.Key("knob")).Size(18, 18).Radius(999).Absolute().Left(1).Top(1).Background(white).
-			Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.35)).PassThrough().
-			AnimatePose(ui.Pose{X: x}, ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0.22}})
+			Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.35)).PassThrough().Translate(x, 0)
 	})
 }
 

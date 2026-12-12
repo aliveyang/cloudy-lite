@@ -78,17 +78,11 @@ func (a *app) volumeBar(c *ui.Context, key string, width float32, color, track, 
 			// As the progress does: thicker, with its knob.
 			thick, knob = 6, 1
 		}
-		thick = s.AnimateTo("thick", thick, ui.Snappy)
-		knob = s.AnimateTo("knob", knob, ui.Snappy)
 		v := float32(a.volume)
-		lamp := a.settings.NpLight
 		s.Draw(func(p *ui.Painter, r ui.Rect) {
 			y := r.Y + (r.H-thick)/2
 			p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: thick}, track, thick/2)
 			filled := ui.Rect{X: r.X, Y: y, W: max(thick, r.W*v), H: thick}
-			if lamp {
-				drawBarGlow(p, filled, y+thick/2, a.glowColor, a.glowGain())
-			}
 			p.Fill(filled, color, thick/2)
 			if knob > 0.01 {
 				k := 12 * knob
@@ -115,6 +109,6 @@ func (a *app) volumeBar(c *ui.Context, key string, width float32, color, track, 
 		} else {
 			label.Left(0).Right(0)
 		}
-		label.Opacity(label.AnimateTo("shown", fade, ui.Animation{Duration: 220 * time.Millisecond}))
+		label.Opacity(fade)
 	})
 }

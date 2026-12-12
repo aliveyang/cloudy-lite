@@ -38,7 +38,6 @@ func (a *app) listHeader(c *ui.Context, h listHead) {
 	ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 26, 0).Children(func() {
 		a.headCover(c, h.cover)
 		info := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8)
-		a.loadedIn(info, 0)
 		info.Children(func() {
 			ui.Text(c, h.kind).FontSize(12).FontWeight(600).TextColor(p.accent)
 			ui.Text(c, h.title).FontSize(30).FontWeight(800).LetterSpacing(-0.6).MaxLines(2).LineHeight(1.2)
@@ -51,7 +50,6 @@ func (a *app) listHeader(c *ui.Context, h listHead) {
 			} else {
 				tight := playlistTight(a.pageWidth(c))
 				buttons, _ := a.headRow(c, a.pageWidth(c), tight)
-				a.loadedIn(buttons, 2)
 				buttons.Children(func() {
 					if len(h.tracks) > 0 {
 						if pillButton(c.Key("play"), iconPlay, "播放", p.accent, p.onAccent).Clicked() {

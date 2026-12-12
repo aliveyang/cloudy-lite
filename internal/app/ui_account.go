@@ -76,7 +76,6 @@ func (a *app) signedIn(prof *netease.Profile) {
 		}
 	}
 	a.likeNext = time.Time{}
-	a.trackLayout = trackRowLayout{}
 	a.cancelRadioStart()
 	a.profile = prof
 	a.togetherSignedIn(prof)
@@ -89,7 +88,6 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.uploadsFor(prof)
 	a.mine, a.saved, a.recPlaylists, a.daily, a.liked = nil, nil, nil, nil, nil
 	a.likeEdits, a.redCounts, a.playlistAt = nil, nil, nil
-	a.orderEdits = nil
 	a.likeRevision++
 	a.likeBatches = 0
 	a.librarySync = librarySync{}
@@ -273,14 +271,14 @@ func (a *app) loginDialog(c *ui.Context) {
 					Draw(func(pt *ui.Painter, r ui.Rect) { drawQR(pt, r, code, 14) })
 			} else if l.err == "" {
 				// On white whatever the appearance, as the code is.
-				s := shimmer{base: ui.RGBA(0, 0, 0, 0.08), sheen: ui.RGBA(0, 0, 0, 0.03)}.in(c)
+				s := shimmer{base: ui.RGBA(0, 0, 0, 0.08)}.in(c)
 				qrSkeleton(c, s, 14).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 			}
 			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(10).Children(func() {
 				switch {
 				case l.finished || l.status == netease.QRScanned:
 					if bmp := bitmap(a.art.get(netease.Sized(l.avatar, 160), false)); bmp != nil {
-						pic := ui.Box(c).Size(72, 72).Radius(36).Shadow(0, 6, 16, -4, ui.RGBA(0, 0, 0, 0.3))
+						pic := ui.Box(c).Size(72, 72).Radius(36).Border(1, white.Alpha(0.16))
 						in := artIn(pic, bmp)
 						pic.Children(func() { artImage(c, bmp, 36, in) })
 					}
@@ -431,17 +429,16 @@ func (a *app) accountRow(c *ui.Context) {
 		return
 	}
 	prof := a.profile
-	k := a.accountMenuK(b)
 	// While the menu shows, it has taken the row in as its last row, drawn
-	// over it: the row itself keeps no hover under the glass.
-	if b.Hovered() && k <= accountGone {
+	// over it: the row itself keeps no hover under the pane.
+	if b.Hovered() && !a.accountOpen {
 		b.Background(p.hover)
 	}
 	b.Label(prof.Nickname).Expanded(a.accountOpen).Children(func() { a.accountRowContent(c, prof) })
 	if b.Clicked() {
 		a.accountOpen = !a.accountOpen
 	}
-	a.accountMenu(c, b, k)
+	a.accountMenu(c, b)
 }
 
 // accountRowContent is what the account row shows: the listener's avatar
@@ -471,17 +468,14 @@ func (a *app) accountItems(c *ui.Context, open bool) {
 		a.open(route{page: pageUser, id: a.profile.UserID})
 	}
 	if row := a.menuItem(c, iconComment, "私信", ""); row.Clicked() && open {
-		a.growFrom("private-messages", row, 14)
 		a.openPrivateMessages(nil)
 	}
 	if row := a.menuItem(c, iconSettings, "设置…", shortcut); row.Clicked() && open {
-		a.growFrom("settings", row, 14)
 		a.accountOpen = false
 		a.openSettings()
 	}
 	ui.Box(c.Key("account-line")).Height(0.5).Margin(4, 8).Background(pop.edge)
 	if row := a.menuItem(c, iconSignOut, "退出登录…", ""); row.Clicked() && open {
-		a.growFrom("sign-out", row, 14)
 		a.accountOpen = false
 		a.askSignOut()
 	}
@@ -534,7 +528,7 @@ func (a *app) myPlaylists(c *ui.Context, title string, lists []netease.Playlist,
 			if *collapsed {
 				turn = -90
 			}
-			ui.Icon(c, iconDown).Size(12, 12).TextColor(p.faint).Rotate(b.AnimateTo("turn", turn, motionFast))
+			ui.Icon(c, iconDown).Size(12, 12).TextColor(p.faint).Rotate(turn)
 		})
 		if mine && iconButton(c.Key("new"), iconPlus, 13, p.faint, "新建歌单").Size(26, 26).Radius(8).Clicked() {
 			a.newPlaylist(nil)
@@ -546,9 +540,6 @@ func (a *app) myPlaylists(c *ui.Context, title string, lists []netease.Playlist,
 		}
 	} else {
 		rows := ui.Column(c.Key(title + "-rows")).Gap(sidePlaylistGap)
-		if a.motion > motionOff {
-			rows.Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}})
-		}
 		rows.Children(func() {
 			if mine {
 				a.minePlaylistRows(c, rows, lists)

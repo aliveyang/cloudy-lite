@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/netease"
@@ -20,25 +19,13 @@ type scrubState struct {
 	// chorusNamed is the chorus the pointer was last over, named as it
 	// goes (#94).
 	chorusNamed netease.Chorus
-	// flownChoruses is how many choruses the progress flying between the
-	// player bar and Now Playing drew last, for the tests.
-	flownChoruses int
 	// held is set while the pointer pressed on the bar is down, wherever
 	// it has gone since: Pressed is false off the bar, which is thin.
 	held   bool
 	active bool // dragged since the last frame, to seek once let go
-	// lens makes the knob a lens of glass, as the sliders of iOS 26 have,
-	// for a bar on glass.
-	lens bool
-	// lamp gives the bar its glow in Now Playing (ui_light.go).
-	lamp bool
 	// wave shows the track's loudness along it behind the bar
 	// (player.Wave), in Now Playing.
-	wave  bool
-	level barState
-	// drops are the two of a 一起听 room, on Now Playing's bar
-	// (ui_together_drops.go).
-	drops togetherDrops
+	wave bool
 }
 
 func secs(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
@@ -90,29 +77,13 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 	if hot {
 		thick = 6
 	}
-	thick = s.AnimateTo("thick", thick, ui.Snappy)
 	knob := float32(0)
 	if hot {
 		knob = 1
 	}
-	if st.lens {
-		// The lens swells as it is held, and settles with a little spring.
-		if pressed {
-			knob = 1.25
-		}
-		knob = s.AnimateTo("knob", knob, ui.Animation{Spring: ui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.3}})
-	} else {
-		knob = s.AnimateTo("knob", knob, ui.Snappy)
-	}
-	// The smoke settles away as the music pauses, and while dragging.
-	smoking := float32(0)
-	if smoke.A > 0 && a.settings.Smoke && pl.Playing() && !pl.Loading() && !st.active {
-		smoking = 1
-	}
-	smoking = s.AnimateTo("smoke", smoking, ui.Animation{Duration: 600 * time.Millisecond})
 	// Where the choruses are, coming in as they are known, each named
 	// while the pointer is over it (#94).
-	choruses, chorusSince := a.choruses(c.Now())
+	choruses, _ := a.choruses(c.Now())
 	named := float32(0)
 	if s.Hovered() && !pressed {
 		if px, _, in := s.PointerPosition(); in {
@@ -121,8 +92,7 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 			}
 		}
 	}
-	named = s.AnimateTo("chorus-name", named, ui.Animation{Duration: 120 * time.Millisecond})
-	near := s.AnimateTo("chorus-near", b2f(s.Hovered() || pressed), motionHover)
+	near := b2f(s.Hovered() || pressed)
 	chorusIn := chorusColor(fill, smoke)
 	s.Draw(func(p *ui.Painter, r ui.Rect) {
 		at := st.v
@@ -135,13 +105,6 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 		}
 		y := r.Y + (r.H-thick)/2
 		head, cy := r.X+r.W*frac, r.Y+r.H/2
-		// In a room, the listener's drop, gliding where the song jumped.
-		drops := false
-		if st == &a.npScrub && !st.active && !pressed {
-			head, drops = a.stepTogetherDrops(p, st, r, head, dur)
-		} else {
-			st.drops.set = false
-		}
 		if st.wave {
 			drawWave(p, r, head, cy, height, thick, pl)
 		}
@@ -151,10 +114,7 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 			p.Fill(ui.Rect{X: r.X, Y: y, W: r.W * float32(got), H: thick}, track, thick/2)
 		}
 		if len(choruses) > 0 {
-			in := a.chorusAlpha(chorusSince, p.Now())
-			if in < 1 {
-				p.AnimationFrame()
-			}
+			const in = float32(1)
 			for _, ch := range choruses {
 				if x0, x1, ok := chorusSpan(ch, r.X, r.W, dur); ok {
 					hot := near * 0.5
@@ -166,23 +126,8 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 			}
 		}
 		played := ui.Rect{X: r.X, Y: y, W: max(thick, head-r.X), H: thick}
-		if st.lamp {
-			drawBarGlow(p, played, cy, a.glowColor, a.glowGain())
-		}
-		if smoking > 0.01 {
-			lv, live := pl.Levels()
-			st.level.step(p.Now(), lv, live)
-			drawStreak(p, played, head, cy, thick, st.level.group(0, 6), fill, smoke, smoking)
-		} else {
-			p.Fill(played, fill, thick/2)
-		}
-		if drops {
-			a.drawTogetherDrops(p, st, r, cy, fill, knob)
-		} else if st.lens && knob > 0.01 {
-			w, h := 30*knob, 18*knob
-			k := ui.Rect{X: head - w/2, Y: cy - h/2, W: w, H: h}
-			p.Fill(k, white, h/2)
-		} else if knob > 0.01 {
+		p.Fill(played, fill, thick/2)
+		if knob > 0.01 {
 			k := 12 * knob
 			p.Shadow(ui.Rect{X: head - k/2, Y: r.Y + (r.H-k)/2, W: k, H: k}, k/2, 0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.3))
 			p.Fill(ui.Rect{X: head - k/2, Y: r.Y + (r.H-k)/2, W: k, H: k}, solid(fill), k/2)
@@ -196,13 +141,7 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 				drawChorusName(p, r, (x0+x1)/2, cy-thick/2, st.chorusNamed, named)
 			}
 		}
-		switch {
-		case smoking > 0.01 && (pl.Playing() || smoking < 1):
-			// The smoke drifts slowly, under a point a frame at 30 frames
-			// a second, which show it smooth for a quarter of what a 120 Hz
-			// display would draw.
-			p.After(time.Second / 30)
-		case pl.Playing() && !st.active && dur > 0:
+		if pl.Playing() && !st.active && dur > 0 {
 			// Again when the fill has moved a pixel of the screen, which
 			// takes a good part of a second, rather than every frame.
 			perPixel := dur / float64(r.W*p.Scale())
@@ -298,54 +237,6 @@ func drawScrubTime(p *ui.Painter, r ui.Rect, x, top float32, at float64) {
 // through it.
 func solid(c ui.Color) ui.Color { return ui.RGB(c.R, c.G, c.B) }
 
-// drawStreak draws what has played, as music plays: a streak of light,
-// brightest at its head, with the smoke of the head and its glow, swelling
-// with the bass.
-func drawStreak(p *ui.Painter, played ui.Rect, head, cy, thick, bass float32, fill, smoke ui.Color, smoking float32) {
-	p.FillGradient(played, ui.LinearGradient{Angle: 90, Oklab: true,
-		From: fill.Mix(smoke, smoking).Alpha(0.3), To: fill.Mix(smoke, 0.8*smoking)}, thick/2)
-	drawSmoke(p, head, cy, p.Now(), bass, smoke, smoking)
-	glow := 9 + 8*bass
-	p.Shadow(ui.Rect{X: head, Y: cy}, 0, 0, 0, glow, 2.5+2.5*bass, smoke.Alpha(0.95*smoking))
-	core := thick * (1 + 0.25*bass)
-	p.Fill(ui.Rect{X: head - core/2, Y: cy - core/2, W: core, H: core}, white.Mix(smoke, 0.15).Alpha(smoking), core/2)
-}
-
-// Smoke from the playhead: wisps shed one after another, each drifting
-// back along the bar and rising, growing and fading over its life. Where a
-// wisp is follows from the time alone, so nothing is kept between frames.
-const (
-	smokeLife  = 1.4 // seconds
-	smokeWisps = 36  // alive at once, at most
-)
-
-// drawSmoke draws the smoke of a playhead at (x, y) at now, thicker as
-// loud (0 to 1) is higher, at opacity shown.
-func drawSmoke(p *ui.Painter, x, y float32, now time.Time, loud float32, color ui.Color, shown float32) {
-	t := float64(now.UnixMilli()) / 1000
-	interval := smokeLife / smokeWisps
-	first := math.Floor(t / interval)
-	for j := range smokeWisps {
-		k := first - float64(j)
-		age := float32(t - k*interval)
-		if age < 0 || age > smokeLife {
-			continue
-		}
-		// A wisp of its own: how fast it drifts and rises, how it curls,
-		// how large it grows. Quiet music sheds fewer of them.
-		r := func(o float64) float32 { return lineRandom(k, o) }
-		if r(5) > 0.6+0.4*loud {
-			continue
-		}
-		f := age / smokeLife
-		wx := x - age*(12+22*r(1))
-		wy := y - age*(12+18*r(2)) + float32(math.Sin(float64(age)*(2.5+2*float64(r(3)))+float64(r(4))*2*math.Pi))*6*f
-		size := 3 + f*(12+10*r(4))
-		alpha := 0.5 * float32(math.Pow(float64(1-f), 1.4)) * shown * (0.75 + 0.5*loud)
-		p.Shadow(ui.Rect{X: wx, Y: wy}, 0, 0, 0, size, size*0.45, color.Alpha(alpha))
-	}
-}
-
 // tickTimes redraws the view as the next second of the track begins, for
 // the times shown.
 func (a *app) tickTimes(c *ui.Context) {
@@ -375,15 +266,12 @@ func (a *app) volumeButton(c *ui.Context, color ui.Color, size float32) {
 	}
 	b.HandleInput(func(ev ui.InputEvent) bool { return a.scrollVolume(ev) })
 	pop := popoverColors(a.pal.dark)
-	// It grows out of the speaker, up, as a capsule, and goes back into it:
-	// quicker than a pane a click opens, as the pointer passing opens it.
-	k := a.growK(c, "volume", a.volumeOpen, growQuick)
-	if r := b.Bounds(); (a.volumeOpen || k > growGone) && r.W > 0 && r.H > 0 {
+	if r := b.Bounds(); a.volumeOpen && r.W > 0 && r.H > 0 {
 		const w, tall = 52, 172
 		full := ui.Rect{X: r.X + r.W/2 - w/2, Y: r.Y - 10 - tall, W: w, H: tall}
 		ui.Overlay(c, func() {
-			spec := growSpec{key: "volume", k: k, open: a.volumeOpen, from: r, fromRadius: min(r.H/2, 14), full: full, radius: 26}
-			shape, _ := a.growPane(c, spec, func(panel ui.Element) {
+			spec := overlayPaneSpec{key: "volume", full: full, radius: 26}
+			shape, _ := a.overlayPane(c, spec, func(panel ui.Element) {
 				panel.Padding(11, 0, 12, 0).AlignItems(ui.Center).Gap(8).Label("音量")
 				panel.Children(func() {
 					ui.Textf(c, "%d%%", int(a.volume*100+0.5)).FontSize(11).FontWeight(500).FontFeatures("tnum").TextColor(a.pal.muted)
@@ -550,9 +438,6 @@ func (a *app) transportRow(c *ui.Context, color, dim, on ui.Color, size float32,
 		}
 		play := playButton(c.Key("play"), pl.Playing(), size*1.25, color)
 		a.playSpot = play.LayoutBounds()
-		if a.playFlies != nil {
-			a.playFlies(play)
-		}
 		if play.Clicked() {
 			pl.TogglePlay()
 		}
@@ -587,18 +472,8 @@ const barNoModeWidth = 620
 // centered between sides of one width.
 const barCenteredMiddle = 400
 
-// The bar of glass floats as a capsule, its corners concentric with those of
-// the cover it holds, in the room the bar along the foot takes: pages don't
-// change for it.
-const (
-	glassBarSide  = 14
-	glassBarFoot  = 12
-	glassBarInset = 12 // around the cover
-)
-
 // playerBar runs along the foot of the content: what plays, its controls
-// and its progress, and the volume. With LiquidGlass, it floats over the
-// page as a capsule of glass, which what scrolls under it bends through.
+// and its progress, and the volume.
 func (a *app) playerBar(c *ui.Context, foreground float32) {
 	p := a.pal
 	pl := a.pl
@@ -608,39 +483,11 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 		// Played, or gone: it says what it is again.
 		a.picked = pickedUp{}
 	}
-	liquid := a.settings.playerGlass()
-	// Floating is the bar's shape, glass its material: a capsule may be
-	// plain, where glass is off or the desktop asks for opaque (#69).
-	floats := a.settings.barFloats()
-	a.barScrub.lens = liquid && floats
-	// Glass shows anything through: what is on it keeps its contrast by
-	// being stronger than over the plain page.
 	muted, faint, track, cover := p.muted, p.faint, p.press, float32(8)
-	glassH := float32(playerBarHeight - glassBarFoot)
-	if liquid {
-		muted, faint, track = p.text.Alpha(0.84), p.text.Alpha(0.74), p.text.Alpha(0.22)
-	}
-	if floats {
-		cover = glassH/2 - glassBarInset - 8
-	} else {
-		// Over the foot of the page: while content is under it, its edge
-		// frosts it, with a hairline along the top.
-		edge := ui.Box(c.Key("bottom-edge")).Absolute().Left(0).Right(0).Bottom(0).Height(playerBarHeight).
-			Material(glass.ScrollEdge{Hard: true, Bottom: true, Background: p.bg})
-		edge.Opacity(edgeShown(edge, a.underBottom))
-	}
-	// A record, as it turns.
-	spinning := tr != nil && a.spins()
-	if spinning {
-		cover = 24
-	}
 	// Budget the room INSIDE the bar, not the window (whose sidebar can
 	// grow). The title gets its own share before progress takes the rest.
 	ww, _ := c.Size()
 	available := ww - a.sideWidth(ww) - 40
-	if floats {
-		available = ww - a.sideWidth(ww) - 2*glassBarSide - glassBarInset - 20
-	}
 	compact := available < 840
 	// The play mode goes into the menu only well under that.
 	noMode := available < barNoModeWidth
@@ -681,18 +528,9 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 	}
 	bar := ui.Row(c).Absolute().Gap(gap).AlignItems(ui.Center)
 	a.barBox = bar.LayoutBounds()
-	if floats {
-		bar.Left(glassBarSide).Right(glassBarSide).Bottom(glassBarFoot).Height(glassH).Padding(0, 20, 0, glassBarInset).
-			Radius(glassH/2).Shadow(0, 6, 24, -6, ui.RGBA(0, 0, 0, 0.3))
-		if liquid {
-			bar.Material(a.barMaterial(p.dark))
-		} else {
-			a.plainPane(bar, false)
-		}
-	} else {
-		bar.Left(0).Right(0).Bottom(0).Height(playerBarHeight).PaddingX(20)
-	}
+	bar.Left(0).Right(0).Bottom(0).Height(playerBarHeight).PaddingX(20).Background(p.bg)
 	bar.Children(func() {
+		ui.Box(c.Key("bar-line")).Absolute().Top(0).Left(0).Right(0).Height(0.5).Background(p.hairline).PassThrough()
 		// What plays, with the heart and the comments.
 		ui.Row(c.Key("song-info")).Grow(sideGrow).Basis(0).MinWidth(songMin).Gap(4).AlignItems(ui.Center).Opacity(foreground).Children(func() {
 			if tr == nil {
@@ -714,18 +552,10 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 				if art.Clicked() {
 					a.nowPlaying = true
 				}
-				a.barSpot.cover = art.LayoutBounds()
-				a.lifted(art)
+				a.barSpot = art.LayoutBounds()
 				art.Children(func() {
-					// Another song's comes in over the last one's.
-					var shown ui.Element
-					if spinning {
-						shown = a.barDisc(c, tr, 48, discFrame)
-					} else {
-						shown = a.cover(c.Key(tr.ID), tr.Album.PicURL, 120, 48, cover)
-					}
-					shown.Shadow(0, 2, 8, 0, p.cardShade).
-						Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Scale: 0.9}, Exit: &ui.Motion{Scale: 0.9}})
+					a.cover(c.Key(tr.ID), tr.Album.PicURL, 120, 48, cover).
+						Shadow(0, 2, 8, 0, p.cardShade)
 					if hovered {
 						ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(cover).Center().
 							Background(ui.RGBA(0, 0, 0, 0.35)).TextColor(ui.RGB(255, 255, 255)).Children(func() {
@@ -734,13 +564,8 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 					}
 				})
 				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-					line, title := a.marqueeLine(c.Key(tr.ID), "bar-title", tr.Name, 13.5, 600, 0)
-					line.Label("播放栏歌名").Tooltip(tr.Name).
-						Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Y: 10}, Exit: &ui.Motion{Y: -10}})
-					a.barSpot.title = title.LayoutBounds()
-					if a.npTitleFlying() {
-						title.Opacity(0)
-					}
+					line, _ := a.marqueeLine(c.Key(tr.ID), "bar-title", tr.Name, 13.5, 600, 0)
+					line.Label("播放栏歌名").Tooltip(tr.Name)
 					// What it is waiting on shows in place of the artists.
 					var sub string
 					color := muted
@@ -770,10 +595,7 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 
 		// Controls over the progress.
 		ui.Column(c.Key("transport")).Width(middle).Grow(1 - sideGrow).Shrink(0).Gap(0).AlignItems(ui.Stretch).Opacity(foreground).Children(func() {
-			a.playFlies = a.lifted
 			a.transportRow(c, p.text, muted, p.accent, 21, noMode)
-			a.playFlies = nil
-			a.barSpot.play = a.playSpot
 			if tr == nil {
 				// Nothing to show the progress of: what to do, where the
 				// times and an empty bar said 0:00 of nothing.
@@ -784,10 +606,7 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 			}
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Margin(-4, 0, 0, 0).Children(func() {
 				ui.Text(c, clock(pl.Position())).FontSize(10.5).FontFeatures("tnum").TextColor(faint).Width(34).TextAlign(ui.End)
-				scrub := a.scrubber(c.Key("bar-scrub"), &a.barScrub, track, p.text.Alpha(0.75), 14, p.accent).Grow(1)
-				a.barSpot.scrub = scrub.LayoutBounds()
-				a.barSpot.radius, a.barSpot.track, a.barSpot.fill, a.barSpot.smoke = cover, track, p.text.Alpha(0.75), p.accent
-				a.lifted(scrub)
+				a.scrubber(c.Key("bar-scrub"), &a.barScrub, track, p.text.Alpha(0.75), 14, p.accent).Grow(1)
 				ui.Text(c, clock(pl.Duration())).FontSize(10.5).FontFeatures("tnum").TextColor(faint).Width(34)
 			})
 		})

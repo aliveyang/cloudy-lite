@@ -76,8 +76,7 @@ func TestZoomShortcuts(t *testing.T) {
 	}
 }
 
-// With 整行亮起 on, the line sung in Now Playing lights whole, as one with
-// no words; and so does one whose words have no times of their own.
+// Now Playing lights lyrics by line only: word timing never reaches the view.
 func TestNowPlayingWordsSwitch(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
@@ -86,12 +85,8 @@ func TestNowPlayingWordsSwitch(t *testing.T) {
 		t.Fatalf("words timed only by line lit word by word: %+v", got)
 	}
 	l := lyrics.Line{Text: "谁知道这份渴望", Timed: true, Words: []lyrics.Word{{Text: "谁知道"}, {Text: "这份渴望"}}}
-	if len(a.npLine(l).Words) != 2 {
-		t.Fatal("not word by word by default")
-	}
-	a.settings.NpWholeLines = true
 	if got := a.npLine(l); len(got.Words) != 0 || got.Text != l.Text {
-		t.Fatalf("off: %+v", got)
+		t.Fatalf("timed words were lit: %+v", got)
 	}
 	if len(l.Words) != 2 {
 		t.Fatal("the lyrics themselves lost their words")
@@ -253,21 +248,16 @@ func TestHomeCalendar(t *testing.T) {
 	}
 	tt.Move(r.X+r.W/2, r.Y+r.H/2)
 	tt.Advance(400 * time.Millisecond)
-	shot("deck-lift")
 	if err := tt.Click("翻到风格推荐"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Advance(120 * time.Millisecond)
-	shot("deck-flip-1")
-	if !a.deck.flipping || a.deck.front != deckStyle {
-		t.Fatalf("flipping %v, front %v", a.deck.flipping, a.deck.front)
-	}
-	tt.Advance(100 * time.Millisecond)
-	shot("deck-flip-2")
 	tt.Advance(time.Second)
 	shot("deck-style")
-	if a.deck.flipping || !tt.HasText("R&B · 欧美流行") || !tt.HasText("Japanese Denim") {
-		t.Fatalf("flipping %v; want the styles and the songs", a.deck.flipping)
+	if a.deck.front != deckStyle {
+		t.Fatalf("front %v", a.deck.front)
+	}
+	if !tt.HasText("R&B · 欧美流行") || !tt.HasText("Japanese Denim") {
+		t.Fatal("want the styles and the songs")
 	}
 	if err := tt.Click("Location"); err != nil {
 		t.Fatal(err)
@@ -278,41 +268,7 @@ func TestHomeCalendar(t *testing.T) {
 	if a.route.page == pageStyle {
 		t.Fatal("a song opened the page")
 	}
-	// Pulled up, its foot under the pointer, on past edge on, where the
-	// pointer is off the page, the page stays up, never falling back to
-	// start again; let go, it flips.
-	// The pointer leaves the strip first, which lifts the page while hovered.
-	tt.Move(5, 5)
-	tt.Advance(time.Second)
-	r, _ = tt.Find("R&B · 欧美流行")
-	x, y := r.X+400, r.Y+140
-	tt.Press(x, y)
-	last := float32(0)
-	for i := 1; i <= 22; i++ {
-		tt.Move(x, y-float32(i)*14)
-		tt.Advance(16 * time.Millisecond)
-		if i == 8 {
-			shot("deck-pull")
-		}
-		if !a.deck.pulling || a.deck.lift < last-0.001 {
-			t.Fatalf("step %d: pulling %v, lift %v after %v", i, a.deck.pulling, a.deck.lift, last)
-		}
-		last = a.deck.lift
-	}
-	if last < 0.99 {
-		t.Fatalf("pulled to %v", last)
-	}
-	tt.Release(x, y-22*14)
-	tt.Advance(1500 * time.Millisecond)
-	if a.deck.front != deckDaily || a.deck.flipping || a.route.page == pageStyle {
-		t.Fatalf("let go: front %v, flipping %v, page %v", a.deck.front, a.deck.flipping, a.route.page)
-	}
-
-	// Flipped back to it, 换风格 opens the dialog.
-	if err := tt.Click("翻到风格推荐"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(1500 * time.Millisecond)
+	// 换风格 opens the dialog.
 	if err := tt.Click("换风格"); err != nil {
 		t.Fatal(err)
 	}
@@ -451,8 +407,8 @@ func TestCalendarBookmarks(t *testing.T) {
 		}
 	}
 	shot("tabs-week")
-	if a.deck.front != deckWeek || a.deck.flipping || a.deck.targeting || flips != 4 {
-		t.Fatalf("front %v, flipping %v, targeting %v, flips %d", a.deck.front, a.deck.flipping, a.deck.targeting, flips)
+	if a.deck.front != deckWeek || a.deck.targeting || flips != 1 {
+		t.Fatalf("front %v, targeting %v, flips %d", a.deck.front, a.deck.targeting, flips)
 	}
 	if !tt.HasText("听了 3 首 · 最常听 歌手") || !tt.HasText("Japanese Denim") {
 		t.Fatal("want the week's page")

@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -132,9 +131,6 @@ func (a *app) wallFindField(c *ui.Context) {
 	f.search(a.pl.Queue())
 	field := ui.Row(c.Key("wall-find")).Height(npTabsHeight).Radius(999).AlignItems(ui.Center).Clip().Shrink(0)
 	k := b2f(f.open)
-	if a.motion != motionOff {
-		k = clamp01(field.AnimateTo("open", k, motionPane))
-	}
 	field.Width(lerp(npTabsHeight, wallFindWidth, k))
 	bg, fg := ui.Transparent, white.Alpha(0.55)
 	switch {
@@ -210,22 +206,13 @@ func (a *app) wallGlow(c *ui.Context, tr *netease.Track, match, at bool) {
 	if art := a.art.peek(netease.Sized(tr.Album.PicURL, 240)); art != nil && !art.failed {
 		tint = art.tint.Mix(white, 0.45)
 	}
-	glow := func(key string, blur, spread, alpha float32, on bool) {
-		fade := float32(1)
-		if on {
-			fade = 0
+	glow := func(key string, width, alpha float32, on bool) {
+		if !on {
+			return
 		}
 		ui.Box(c.Key(key)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(14).PassThrough().
-			Shadow(0, 0, blur, spread, tint.Alpha(alpha)).AnimatePose(ui.Pose{Fade: fade}, a.wallFade())
+			Border(width, tint.Alpha(alpha))
 	}
-	glow("glow", 18, 0, 0.5, match)
-	glow("glow-at", 34, 3, 0.65, at)
-}
-
-// wallFade is how covers dim, and light up.
-func (a *app) wallFade() ui.Animation {
-	if a.motion == motionOff {
-		return ui.Animation{}
-	}
-	return ui.Animation{Duration: 280 * time.Millisecond, Ease: motionEase}
+	glow("glow", 1, 0.5, match)
+	glow("glow-at", 2, 0.8, at)
 }

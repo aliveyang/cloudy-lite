@@ -14,7 +14,7 @@ import (
 // cacheFolderName is the folder the songs are kept in, inside one the
 // listener chose: the cache drops what it keeps by itself, every MP3 and
 // FLAC in its folder, which must never be one of the listener's own.
-const cacheFolderName = "Cloudy 歌曲缓存"
+const cacheFolderName = "Cloudy Lite 歌曲缓存"
 
 // songCacheDir is where the songs played are kept: in the folder the
 // listener chose, or else in the app's cache directory, "" without one.

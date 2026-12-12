@@ -1,8 +1,6 @@
-# Pushing a tag such as v1.0.0 builds the apps of Windows, signs their
-# updates, and uploads them to a draft release of the tag, which is published
-# by hand: installed apps update to it then. macOS and Linux, experimental,
-# build in release-macos.yml and release-linux.yml, so that they never fail
-# or hold up this one.
+# Pushing a tag such as v1.0.0 builds the Windows installers and uploads them
+# to a draft release of the tag, which is published by hand. Cloudy Lite has
+# no updater and no preview channel: this is a manual Windows release only.
 name: Release
 
 on:
@@ -21,9 +19,8 @@ jobs:
       # tag started the workflow.
       - name: Check the version
         run: test "$GITHUB_REF_NAME" = "v$(jq -r .version mygo.json)"
-      # mygo build puts the version's section of CHANGELOG.md in the update
-      # manifests, which the update window shows; the release page gets the
-      # same notes, in place of GitHub's from the pull requests.
+      # The release page takes the version's section of CHANGELOG.md, in place
+      # of GitHub's notes from the pull requests.
       - name: Take the notes from the changelog
         run: |
           awk -v heading="## ${GITHUB_REF_NAME#v}" '
@@ -71,16 +68,9 @@ jobs:
       - name: Build and upload
         env:
           GH_TOKEN: ${{ github.token }}
-          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-          # Small updates from the last three releases, and from the newest
-          # preview.
-          MYGO_UPDATER_DELTA_FEEDS: >-
-            https://github.com/${{ github.repository }}/releases/latest/download/update-{target}.json
-            https://github.com/${{ github.repository }}/releases/download/preview/update-{target}.json
         run: go tool mygo build -platform "${{ matrix.platform }}" -upload
-      # The release holds the two installers and what installed apps update
-      # from (the manifests, the archives and the deltas): the install script
-      # and its checksums aren't offered.
+      # The release holds the two installers: the install script and its
+      # checksums aren't offered.
       - name: Leave out the install script
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,11 +78,9 @@ jobs:
           for name in install.ps1 SHA256SUMS; do
             gh release delete-asset "$GITHUB_REF_NAME" "$name" --repo "$GITHUB_REPOSITORY" --yes || true
           done
-      # Installers are named Cloudy-<version>-<arch>-<os>...: GitHub lists a
+      # Installers are named Cloudy-Lite-<version>-<arch>-<os>...: GitHub lists a
       # release's files by name, ignoring case, and the architecture first
-      # (amd64, arm64) puts all six installers over the update archives
-      # (cloudy-<version>-darwin-...), whose names install.sh relies on. The
-      # same in release-linux.yml and release-macos*.yml.
+      # (amd64, arm64) puts both installers first, ahead of any build files.
       - name: Name the installers
         env:
           GH_TOKEN: ${{ github.token }}
@@ -100,8 +88,8 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           for arch in amd64 arm64; do
-            from="cloudy-setup-${version}-${arch}.exe"
-            to="Cloudy-${version}-${arch}-windows-setup.exe"
+            from="cloudy-lite-setup-${version}-${arch}.exe"
+            to="Cloudy-Lite-${version}-${arch}-windows-setup.exe"
             url="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets \
               -q ".assets[] | select(.name == \"$from\") | .apiUrl")"
             test -n "$url"

@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -25,11 +23,8 @@ type recognitionView struct {
 	status, note string
 	results      []recognition.Result
 
-	// How the listening under way goes: seconds heard and asks missed, as
-	// they change, and the level, which the meter reads as it draws.
+	// How the listening under way goes: seconds heard and asks missed.
 	heard, missed int
-	level         *atomic.Uint32 // float32 bits
-	meter         levelMeter
 }
 
 // recognizeSong listens and asks what plays; tests replace it.
@@ -99,13 +94,10 @@ func (a *app) startSongRecognition() {
 	s.request, s.cancel = ctx, cancel
 	s.status, s.note, s.results = "", "", nil
 	s.heard, s.missed = 0, 0
-	level := &atomic.Uint32{}
-	s.level = level
 	source := a.recognitionSource()
 	go func() {
 		heard, missed := 0, 0
 		results, err := recognizeSong(ctx, source, func(p recognition.Progress) {
-			level.Store(math.Float32bits(p.Level))
 			h, m := int(p.Heard/time.Second), p.Missed
 			if h == heard && m == missed {
 				return
@@ -223,16 +215,12 @@ func (a *app) recognizedRow(c *ui.Context, order int, result recognition.Result,
 	track := result.Track
 	playable := track.Playable()
 	row := ui.Row(c.Key(track.ID)).AlignItems(ui.Center).Gap(10)
-	anim := motionLand
-	anim.Delay = time.Duration(min(order, 6)) * 40 * time.Millisecond
-	a.enterAfterPaint(row, ui.Pose{Fade: 1, Y: 4}, anim)
 	row.Children(func() {
 		album := track.Album.ID != 0
 		cover := ui.ButtonBase(c.Key("album-cover")).Size(40, 40).Radius(8).FocusRing(false).Label("查看专辑 " + track.Album.Name).Disabled(!album)
 		cover.Children(func() { a.coverBox(c, "cover", track.Album.PicURL, 96, 40, 8) })
 		if album {
 			cover.Tooltip("查看专辑：" + track.Album.Name)
-			a.pressPose(cover, 0.97)
 			cover.OnClick(func() { a.openPage(route{page: pageAlbum, id: track.Album.ID}) })
 		}
 		words := ui.Column(c).Grow(1).MinWidth(0).Gap(2)
@@ -305,18 +293,9 @@ func (a *app) playRecognized(result recognition.Result) {
 	a.playGrey(tracks, 0, func() { play(tracks[0]) })
 }
 
-// easedHeight builds a part of a dialog that grows and shrinks to what build
-// puts in it, rather than jumping.
+// easedHeight builds a part of a dialog sized by what build puts in it.
 func (a *app) easedHeight(c *ui.Context, key string, build func()) {
-	box := ui.Column(c.Key(key)).Shrink(0).Clip()
-	var inner ui.Element
-	box.Children(func() {
-		inner = ui.Column(c.Key("inner")).Shrink(0)
-		inner.Children(build)
-	})
-	if h := inner.LayoutBounds().H; h > 0 && a.motion > motionOff {
-		box.Height(box.AnimateTo("height", h, motionPane))
-	}
+	ui.Column(c.Key(key)).Shrink(0).Clip().Children(build)
 }
 
 // recognitionWords is the line under the meter, or over what was found.
@@ -339,64 +318,6 @@ func (a *app) recognitionWords() string {
 		return "先在电脑上播放要找的歌，再点击开始识曲。"
 	}
 	return ""
-}
-
-// meterBars is how many levels the meter shows, and meterStep how often it
-// takes one.
-const (
-	meterBars = 48
-	meterStep = 60 * time.Millisecond
-)
-
-// levelMeter is the last levels heard, the newest at the end.
-type levelMeter struct {
-	levels [meterBars]float32
-	at     time.Time
-}
-
-// step takes level at now, as often as meterStep.
-func (m *levelMeter) step(now time.Time, level float32) {
-	if now.Sub(m.at) > time.Second {
-		*m = levelMeter{at: now}
-	}
-	for now.Sub(m.at) >= meterStep {
-		m.at = m.at.Add(meterStep)
-		copy(m.levels[:], m.levels[1:])
-		// Loudness is heard by its ratios: quiet music moves the bars too.
-		m.levels[meterBars-1] = float32(math.Sqrt(float64(clamp01(level))))
-	}
-}
-
-// recognitionMeter shows what is being heard moving past, for the listener
-// to see that something is. With motion off the words alone say it.
-func (a *app) recognitionMeter(c *ui.Context) {
-	if a.motion == motionOff {
-		return
-	}
-	s := &a.songRecognition
-	color := a.pal.accent
-	ui.Box(c.Key("meter")).Height(36).Draw(func(p *ui.Painter, r ui.Rect) {
-		if s.level == nil {
-			return
-		}
-		s.meter.step(p.Now(), math.Float32frombits(s.level.Load()))
-		w := r.W / float32(meterBars*2-3)
-		// On its way to the next level, for the bars to move rather than
-		// step: the oldest fades out on the left, the newest grows.
-		on := clamp01(float32(p.Now().Sub(s.meter.at)) / float32(meterStep))
-		for i, v := range s.meter.levels {
-			h := max(w, r.H*v)
-			if i == meterBars-1 {
-				h *= on
-			}
-			at := float32(i) - on
-			if at < 0 {
-				continue
-			}
-			p.Fill(ui.Rect{X: r.X + (at-0.5)*2*w + w, Y: r.Y + (r.H-h)/2, W: w, H: h}, color.Alpha(min(1, at/8)), w/2)
-		}
-		p.AnimationFrame()
-	})
 }
 
 func (a *app) songRecognitionDialog(c *ui.Context) {
@@ -425,9 +346,6 @@ func (a *app) songRecognitionDialog(c *ui.Context) {
 					a.segmentedControl(c.Key("recognition-source"), &at, []string{"系统声音", "麦克风"}, true, func(i int) { a.setRecognitionSource(i == 1) })
 				})
 				ui.Column(c.Key("results")).Padding(4, 28, 4, 28).Gap(8).MinHeight(72).Justify(ui.Center).Children(func() {
-					if s.cancel != nil {
-						a.recognitionMeter(c)
-					}
 					if status := a.recognitionWords(); status != "" {
 						ui.Text(c.Key("status"), status).FontSize(13).TextColor(ink.muted).LineHeight(1.5)
 					}

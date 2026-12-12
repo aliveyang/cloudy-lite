@@ -40,23 +40,6 @@ type preload struct {
 	art      chan struct{}
 	cover    []byte
 	coverErr error
-
-	// How the song begins, measured for a smart transition into it, known
-	// once started closes; starting ends as the preload is taken or
-	// dropped.
-	started      chan struct{}
-	start        songStart
-	startOK      bool
-	stems        *stemJob
-	starting     context.Context
-	stopStarting context.CancelFunc
-}
-
-// stopMeasure stops measuring how the song begins, if it is.
-func (n *preload) stopMeasure() {
-	if n.stopStarting != nil {
-		n.stopStarting()
-	}
 }
 
 // ready reports whether the preload's audio is in.
@@ -72,7 +55,6 @@ func (n *preload) ready() bool {
 // discard stops the preload, and closes its stream once it opened.
 func (n *preload) discard() {
 	n.cancel()
-	n.stopMeasure()
 	go func() {
 		<-n.audio
 		if n.s != nil {
@@ -86,14 +68,8 @@ func (p *Player) startPreload(at int) {
 	t := p.queue[p.order[at]]
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	n := &preload{at: at, id: t.ID, track: t, level: p.level(), cancel: cancel,
-		audio: make(chan struct{}), words: startLyrics(t), art: make(chan struct{}), started: make(chan struct{})}
-	n.starting, n.stopStarting = context.WithCancel(context.Background())
+		audio: make(chan struct{}), words: startLyrics(t), art: make(chan struct{})}
 	p.pre = n
-	if p.smart() {
-		go n.measureStart(p.Beats, p.Stems)
-	} else {
-		close(n.started)
-	}
 	go func() {
 		defer close(n.audio)
 		defer cancel()
@@ -122,7 +98,6 @@ func (p *Player) takePreload(at int, level string, from time.Duration, retries i
 				return nil
 			}
 		}
-		n.stopMeasure()
 		return n
 	}
 	n.discard()
@@ -283,10 +258,10 @@ func anyTimed(lines []lyrics.Line) bool {
 
 // CoverSize is how many pixels across the cover the system's media
 // controls get is (Windows' SMTC, and the wallpapers and widgets that read
-// it): 0 as NetEase keeps it, which may be thousands across.
+// it). Lite caps it at 400px.
 var CoverSize atomic.Int32
 
-func init() { CoverSize.Store(600) }
+func init() { CoverSize.Store(400) }
 
 // coverURL is where the cover of t for the media controls is, at CoverSize.
 func coverURL(t netease.Track) string {
@@ -306,17 +281,6 @@ var fetchCover = func(t netease.Track) ([]byte, error) {
 // is left, until stop closes done.
 func (p *Player) watchEnd(gen int, out *audio.Player, length time.Duration, done chan struct{}) {
 	lead := preloadLead + p.crossfade()
-	if p.smart() {
-		lead = smartLead
-		if p.Stems != nil {
-			lead += stemLead
-		}
-		if p.Beats != nil {
-			// Its plan wanted before the song ending starts to slide to
-			// the next one's tempo, not as the join starts.
-			lead += glideLead
-		}
-	}
 	go func() {
 		tick := time.NewTicker(250 * time.Millisecond)
 		defer tick.Stop()
@@ -368,11 +332,7 @@ func (p *Player) nearEnd(left time.Duration) {
 	if at < 0 || p.StopAfterSong || p.Again() {
 		return
 	}
-	smart := p.smart() && p.track.ProgramID == 0 && p.Duration() >= smartLeast
 	if p.repeat == RepeatOne {
-		if smart {
-			p.smartEnd(at)
-		}
 		return
 	}
 	next := p.queue[p.order[at]]
@@ -383,16 +343,6 @@ func (p *Player) nearEnd(left time.Duration) {
 		p.startPreload(at)
 	}
 	d := p.crossfade()
-	if p.smart() {
-		if smart && next.ProgramID == 0 && next.Length() >= smartLeast && p.smartEnd(at) {
-			return
-		}
-		// Not measured: a plain fade, but within an album.
-		d = plainFade
-		if nextOnAlbum(p.track, &next) {
-			d = 0
-		}
-	}
 	// Episodes play on as they are. A fade takes at most a quarter of
 	// either song, so a short interlude is not half fading; one cut that
 	// short is no fade at all, and the songs change as they would.
@@ -408,7 +358,7 @@ func (p *Player) nearEnd(left time.Duration) {
 	// Its end set to fade out, well before the frames are decoded; the
 	// next comes in under it a moment before, lined up on the frame.
 	if !p.isArmed() {
-		p.arm(p.out.Duration()-d, d, nil)
+		p.arm(p.out.Duration()-d, d)
 	}
 	if left > d+crossLead {
 		return
@@ -435,76 +385,37 @@ const (
 )
 
 // An armed end is the track playing set to fade out from at, over d, of
-// its load gen, shaped as a smart transition's join says, if one is.
+// its load gen.
 type armed struct {
 	gen   int
 	at, d time.Duration
-	join  *shape
-	in    *stemPlan // how the next one's stems come in, nil for none
-	// A smart join's plan as armed, and the next song it is for: the
-	// crossing keeps to it, the next song changed it is let go.
-	plan  *transition
-	pre   *preload
-	known bool // the plan knew where the next song starts
 }
 
 // A crossing is a track coming in under another: from the moment that
-// one reaches frame of its deck, shaped as join says, if anything does.
+// one reaches frame of its deck.
 type crossing struct {
 	with  *audio.Player
 	frame int64
-	join  *shape
-	stems *stemPlan
 }
 
 // isArmed reports whether the end of the track playing is set to fade.
 func (p *Player) isArmed() bool { return p.armed != nil && p.armed.gen == p.gen }
 
-// arm sets the track playing to go out from at, over d: in power, or as
-// the join of a smart transition shapes it, if one does.
-func (p *Player) arm(at, d time.Duration, join *shape) {
+// arm sets the track playing to go out from at, over d, in power.
+func (p *Player) arm(at, d time.Duration) {
 	dk := p.deck
 	if dk == nil {
 		return
 	}
-	m := deckMix{from: dk.frame(at), n: dk.frames(d), gain: powerOut, speed: 1}
-	if join != nil {
-		// Slid to its speed by the join's start, at heard.
-		m.speed, m.glide = join.stretch, dk.frames(join.slid())
-	}
-	if join != nil && join.stems {
-		// The stems hand over; the deck plays whole to the join's end.
-		m.gain = stemsOut
-	} else if join != nil {
-		m.gain = joinOut(join.together)
-		m.tones, _ = joinTones(*join)
-		if join.echo {
-			m.repeat = throwRepeat(bentBeat(join))
-		}
-	}
+	m := deckMix{from: dk.frame(at), n: dk.frames(d), gain: powerOut}
 	dk.join(m)
-	p.armed = &armed{gen: p.gen, at: at, d: d, join: join}
+	p.armed = &armed{gen: p.gen, at: at, d: d}
 }
 
-// bentBeat is how long a beat of the song ending is as it plays, bent.
-func bentBeat(j *shape) time.Duration {
-	if j.stretch <= 0 {
-		return j.beat
-	}
-	return time.Duration(float64(j.beat) / j.stretch)
-}
-
-// comeIn shapes the deck of a track coming in from frame from, over n, as
-// the join of the crossing says, or in power.
-func (dk *deck) comeIn(from, n int64, join *shape) {
-	m := deckMix{from: from, n: n, gain: powerIn, speed: 1}
-	if join != nil && join.stems {
-		m.gain = stemsIn
-	} else if join != nil {
-		m.gain = joinIn(join.together)
-		_, m.tones = joinTones(*join)
-	}
-	dk.join(m)
+// comeIn shapes the deck of a track coming in from frame from, over n, in
+// power.
+func (dk *deck) comeIn(from, n int64) {
+	dk.join(deckMix{from: from, n: n, gain: powerIn})
 }
 
 // disarm lets the track playing play on as it is: no end set to fade, no
@@ -513,9 +424,6 @@ func (p *Player) disarm() {
 	p.armed = nil
 	if p.deck != nil {
 		p.deck.unshape()
-	}
-	if p.layer != nil {
-		p.layer.use(nil)
 	}
 }
 
@@ -552,14 +460,14 @@ func (p *Player) crossTo(at int, d, in time.Duration) {
 	p.tellListened(true)
 	if !p.isArmed() {
 		// Late: it fades from the next frame decoded.
-		p.arm(p.out.Position(), d, nil)
+		p.arm(p.out.Position(), d)
 	}
 	a, dk := p.armed, p.deck
 	out, s := p.out, p.stream
 	level, gain := p.fade.detach()
 	p.out, p.stream, p.deck, p.armed = nil, nil, nil, nil
 	p.fadeInNext = in
-	p.crossNext = &crossing{with: out, frame: dk.frame(a.at), join: a.join, stems: a.in}
+	p.crossNext = &crossing{with: out, frame: dk.frame(a.at)}
 	p.loadAttempt(at, 0, true, 0, 1, 0)
 	// Two songs together may pass full scale where neither does alone.
 	audio.SetSoftClip(true)
@@ -570,9 +478,6 @@ func (p *Player) crossTo(at int, d, in time.Duration) {
 	// Its deck takes it down; it goes once that is done, and its echo,
 	// if it is thrown into one, has rung out.
 	left := a.at + a.d - out.Position() + 200*time.Millisecond
-	if j := a.join; j != nil && j.echo {
-		left += throwShut + throwRepeats*throwRepeat(bentBeat(j))
-	}
 	time.AfterFunc(max(left, 0), func() {
 		p.post(func() {
 			if p.tail == t {
@@ -595,7 +500,7 @@ func (p *Player) skipFades(at int) bool {
 	if p.out == nil || !p.playing || !p.out.Playing() || p.track == nil || p.track.ProgramID != 0 {
 		return false
 	}
-	if p.crossfade() <= 0 && !p.smart() {
+	if p.crossfade() <= 0 {
 		return false
 	}
 	if at < 0 || at >= len(p.order) {

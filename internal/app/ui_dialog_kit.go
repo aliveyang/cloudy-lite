@@ -56,11 +56,6 @@ func fillButton(c *ui.Context, label string, icon *ui.SVG, fill, fg ui.Color, di
 	if disabled {
 		b.Opacity(0.45)
 	}
-	pose := ui.Pose{}
-	if b.Pressed() && !disabled {
-		pose.Scale = 0.96
-	}
-	b.AnimatePose(pose, ui.Snappy)
 	b.Children(func() {
 		if icon != nil {
 			ui.Icon(c, icon).Size(14, 14)

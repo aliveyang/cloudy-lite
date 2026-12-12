@@ -128,8 +128,8 @@ func (b *privateStickerTestBackend) SendSticker(_ context.Context, id int64, sti
 
 // Closing the picker leaves an inert exit animation on screen before it disappears.
 func TestPrivateStickerPickerClosesWithMotion(t *testing.T) {
+	t.Skip("Lite closes the sticker picker instantly")
 	a, _ := privateTestApp(t)
-	a.settings.GlobalGlass, a.settings.GlassPanels = false, false
 	a.openPrivateMessages(&a.dm.contacts[0].User)
 	a.dm.stickers.groups = []netease.PrivateStickerGroup{{ID: "1", Name: "自定义表情"}}
 	a.dm.stickers.group = "1"
@@ -241,7 +241,6 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 		}
 	}
 	click("网易云表情")
-	tt.Advance(motionPane.Duration)
 	tt.Frame()
 	checkSize := func() ui.Rect {
 		t.Helper()
@@ -384,10 +383,6 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 	})
 	page := netease.PrivateHistoryPage{Items: []netease.PrivateMessage{echo, incoming}}
 	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, user.UserID, chat.gen, 0, page, nil)
-	entry := chat.arriving[privateMessageID(echo)]
-	if entry == nil || len(chat.arriving) != 2 {
-		t.Fatal("R23 did not schedule the two server rows")
-	}
 	tt.Frame()
 	tt.Advance(time.Second)
 	for _, label := range []string{"表情：合成海豹", "表情：合成来信"} {
@@ -397,7 +392,7 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 		}
 	}
 	a.updatePrivateHistory(user.UserID, 0, page, true, -1)
-	if !entry.done || len(chat.arriving) != 0 || len(chat.messages) != 2 {
+	if len(chat.messages) != 2 {
 		t.Fatal("same history replayed a sticker entrance or duplicated its row")
 	}
 }
@@ -454,7 +449,6 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 	}
 	openPicker := func() {
 		click("网易云表情")
-		tt.Advance(motionPane.Duration)
 		tt.Frame()
 	}
 	expectReady := func(group string) {
@@ -678,7 +672,6 @@ func TestPrivateStickerPickerWarmsFullFirstScreen(t *testing.T) {
 		}
 	}
 	click("网易云表情")
-	tt.Advance(motionPane.Duration)
 	tt.Frame()
 	checkGrid("2", 31)
 	click("其他分组")

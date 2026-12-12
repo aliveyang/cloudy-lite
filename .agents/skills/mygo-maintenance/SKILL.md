@@ -30,8 +30,14 @@ The native UI rules below apply where the app uses package `ui`; preserve a web 
 - Keep slow I/O and expensive computation off the UI thread. Publish results through `Window.Update`; it is asynchronous. `Invalidate` requests redraws without synchronizing model writes. Cancel obsolete jobs or reject stale results after source changes or window closure.
 - Keep drawing callbacks limited to painting; they can run repeatedly. Prefer MyGo widgets/base widgets to preserve keyboard, focus, disabled, and accessibility behavior. Follow the app's theme and sizing conventions.
 
+## Cloudy Lite rendering & performance rules
+
+- **Zero shaders & zero blur**: Never add `shader.MustCompile`, `BackdropBlur`, `.Blur(`, `glass.Paint`, or window vibrancy (`VibrancySidebar` / `VibrancyGlassClear`). Keep the window `VibrancyNone` and build floating surfaces as solid fills with 1px `hairline` borders via `a.pane` / `a.dialogPane`.
+- **Instant transitions & near-0 fps playback**: Never add springs, element flights, scale/grow transitions, rotating covers, liquid lenses, or continuous `AnimationFrame()` / high-frequency tickers. Progress bars redraw only on >=1 physical pixel movement; lyrics redraw only on line changes.
+- **Lean image decoding & caches**: Decode list covers with `ui.DecodeBitmap` only (no CPU `image.Decode` double-decode). Extract dominant colors only on demand for the currently playing cover at tiny resolution, cap network cover requests at `400px`, and respect Lite memory budgets (`artLimit = 16 MB`, `hiddenArtLimit = 4 MB`).
+
 ## Verification
 
 - Reproduce UI failures with `ui.NewTester`. Exercise extra frames while elements disappear and return, plus relevant focus, typing, and shortcut behavior.
-- Run targeted regression tests, `go tool mygo vet .` for stored build values and goroutine captures, and `CGO_ENABLED=0 go test ./...`. Use race checks when changing shared state, and inspect rendered output or the native app when changing layout/platform behavior, respecting the user's verification preferences.
+- Run targeted regression tests, `perf_test.go` frame-budget/guardrail tests, `go vet ./internal/...` (or `go tool mygo vet .` when available), and `CGO_ENABLED=0 go test ./...`. Use race checks when changing shared state, and inspect rendered output in both Light/Dark themes and `onDark` (Now Playing) when changing layout or surfaces.
 - For upgrades, preview with `go tool mygo migrate-ui .`, apply with `-write`, and review persistent identity/services, separately assigned keys and derived bound values manually. Verify affected API/lifecycle assumptions against the new pinned source and rerun relevant UI tests. Report remaining platform-specific verification limits.

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -15,7 +14,7 @@ import (
 // deskChoice is a capsule among choices, filled as fill has it, its label
 // in ink; chosen, ringed and checked.
 func (a *app) deskChoice(c *ui.Context, key, label string, chosen bool, fill func(ui.Element), ink ui.Color, do func()) {
-	fade := ui.Animation{Duration: 140 * time.Millisecond}
+	fade := motionHover
 	b := ui.ButtonBase(c.Key(key)).Height(32).Grow(1).Basis(0).Radius(999).Center().Gap(5).FocusRing(false).Label(label)
 	fill(b)
 	ring, width := white.Alpha(0.1), float32(1)
@@ -25,11 +24,7 @@ func (a *app) deskChoice(c *ui.Context, key, label string, chosen bool, fill fun
 	case b.Hovered():
 		ring = white.Alpha(0.45)
 	}
-	press := ui.Pose{}
-	if b.Pressed() {
-		press.Scale = 0.95
-	}
-	b.Border(width, b.AnimateColor("ring", ring, fade)).AnimatePose(press, ui.Snappy).Children(func() {
+	b.Border(width, b.AnimateColor("ring", ring, fade)).Children(func() {
 		if chosen {
 			ui.Icon(c, iconCheck).Size(11, 11).TextColor(ink)
 		}
@@ -277,7 +272,7 @@ func (a *app) deskField(c *ui.Context, key, name string, value *string, grow flo
 // and the system's, each in itself.
 func (a *app) deskFontSelect(c *ui.Context, lamp ui.Color) {
 	s, m := &a.settings, &a.desk.more
-	fade := ui.Animation{Duration: 140 * time.Millisecond}
+	fade := motionHover
 	label, family := "跟随歌词字体", a.deskFamily()
 	switch {
 	case s.DeskFont == deskDefaultFont:
@@ -298,8 +293,7 @@ func (a *app) deskFontSelect(c *ui.Context, lamp ui.Color) {
 			if m.fonts {
 				turn = 180
 			}
-			ui.Icon(c, iconDown).Size(12, 12).TextColor(white.Alpha(0.6)).
-				AnimatePose(ui.Pose{Rotate: turn}, ui.Animation{Duration: 200 * time.Millisecond})
+			ui.Icon(c, iconDown).Size(12, 12).TextColor(white.Alpha(0.6)).Rotate(turn)
 		})
 		if b.Clicked() {
 			m.fonts = !m.fonts
@@ -381,7 +375,7 @@ func (a *app) deskFontList(c *ui.Context, lamp ui.Color) {
 	first := max(0, int(m.list.Y/deskFontRow)-4)
 	last := min(len(items), int((m.list.Y+listH)/deskFontRow)+5)
 	first = min(first, last)
-	fade := ui.Animation{Duration: 120 * time.Millisecond}
+	fade := motionHover
 	ui.Scroll(c.Key("fonts")).Height(listH).TrackScroll(&m.list).Radius(14).Background(ui.RGBA(0, 0, 0, 0.16)).Padding(4).Children(func() {
 		if len(items) == 0 {
 			ui.Text(c, "没有找到匹配的字体").FontSize(12).TextColor(white.Alpha(0.45)).Margin(16, 12)

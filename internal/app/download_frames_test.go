@@ -55,7 +55,7 @@ func TestDownloadFrames(t *testing.T) {
 			a.settings.DownloadFolder = filepath.Join("C:", "Users", "26065", "Music", "Cloudy Downloads")
 			a.dl.loaded = true
 			a.art.add(coverPath, &artwork{bmp: ui.NewBitmap(cover), tint: ui.RGB(80, 140, 160), used: time.Now(), size: 1})
-			a.art.add(coverPath+"#backdrop", &artwork{bmp: ui.NewBitmap(cover), backdrop: ui.NewBitmap(cover), tint: ui.RGB(80, 140, 160), used: time.Now(), size: 1})
+			a.art.add(coverPath+"#backdrop", &artwork{bmp: ui.NewBitmap(cover), tint: ui.RGB(80, 140, 160), used: time.Now(), size: 1})
 			a.dl.items = []download.Item{
 				{Track: netease.Track{ID: 1, Name: "晴天", Artists: []netease.Artist{{Name: "测试歌手"}}, Album: netease.Album{Name: "叶惠美", PicURL: coverPath}, Duration: 269000}, Path: filepath.Join("C:", "Music", "晴天.mp3"), Size: 8_400_000, At: time.Now()},
 				{Track: netease.Track{ID: 2, Name: "夜曲", Artists: []netease.Artist{{Name: "测试歌手"}}, Album: netease.Album{Name: "十一月的萧邦"}, Duration: 226000}, Path: filepath.Join("C:", "Music", "夜曲.flac"), Size: 24_600_000, At: time.Now().Add(-time.Hour)},

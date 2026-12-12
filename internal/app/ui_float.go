@@ -10,18 +10,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
 )
 
-// Windows of their own, over the others: the lyrics on the desktop, and the
-// player in small, for when the main window is out of the way.
+// The desktop lyrics window, over the others.
 
 const (
 	deskW, deskH   = 920, 150
 	deskVW, deskVH = 280, 720 // standing up
 	deskToolsRoom  = 40       // over the lyrics, for their tools
-	miniW, miniH   = 420, 116
-	miniDisc       = 72 // the cover in the mini window
 )
 
 // spot returns where the lyrics go: where they were left, if that is on a
@@ -38,27 +34,6 @@ func spot(x, y, w, h, foot int) (int, int) {
 	}
 	wa := mygo.Screen.PrimaryDisplay().WorkArea
 	return wa.X + (wa.Width-w)/2, wa.Y + wa.Height - h - foot
-}
-
-// miniSpot returns where the mini window goes: where it was left, on the
-// screen the main window is on, or else in that screen's corner, clear of
-// the lyrics.
-func (a *app) miniSpot(x, y int) (int, int) {
-	if !mygo.App.IsReady() {
-		return x, y // no screens to ask about (tests)
-	}
-	w, h := a.miniSize()
-	wa := a.mainWorkArea()
-	areas := []mygo.Rectangle{wa}
-	if a.win == nil || !a.win.IsVisible() {
-		areas = workAreas() // no main window to follow
-	}
-	if x != 0 || y != 0 {
-		if fx, fy, ok := fitIn(areas, x, y, w, h); ok {
-			return fx, fy
-		}
-	}
-	return wa.X + wa.Width - w - 24, wa.Y + wa.Height - h - 24
 }
 
 // floatWindow opens a window of the app's that floats over the others, on
@@ -101,7 +76,7 @@ func (a *app) applyDeskLyrics() {
 		w, h := a.deskSize()
 		a.desk.vertical = s.DeskVertical
 		// What the window lays out, the characters fly to: none yet.
-		a.deskStood, a.deskLineAt, a.desk.bodyAt = nil, ui.Rect{}, ui.Rect{}
+		a.deskLineAt, a.desk.bodyAt = ui.Rect{}, ui.Rect{}
 		a.deskWin = a.floatWindow(" 桌面歌词", x, y, w, h, a.deskView, func() {
 			s.DeskLyrics = false
 			a.applyDeskLyrics()
@@ -141,17 +116,13 @@ func (a *app) applyDeskLyrics() {
 	if !s.DeskLyrics || !s.DeskLock {
 		a.showDeskUnlock(false) // unlocked, at once rather than on the clock
 	}
-	if s.DeskLyrics && (a.desk.covered || a.desk.idle) && a.deskFly.win == nil {
+	if s.DeskLyrics && (a.desk.covered || a.desk.idle) {
 		// A game or a video is full screen in front, or nothing plays and
 		// they are to hide then: out of the way until that ends.
 		a.deskWin.Hide()
 		return
 	}
 	if s.DeskLyrics {
-		if a.deskFly.coming || (a.deskFly.win != nil && a.deskFly.opening) {
-			// Out of the button: the window comes in as the lyrics land.
-			a.deskWin.SetOpacity(0)
-		}
 		shown := a.deskWin.IsVisible()
 		a.deskWin.Show()
 		if !shown {
@@ -254,7 +225,7 @@ func (a *app) deskFitSpot(x, y int, vertical bool) (int, int, deskPlace) {
 // made again, at its new size.
 func (a *app) setDeskVertical(v bool) {
 	s := &a.settings
-	if a.deskWin == nil || a.desk.vertical == v || a.deskFly.win != nil {
+	if a.deskWin == nil || a.desk.vertical == v {
 		s.DeskVertical = v
 		if a.deskWin != nil && a.desk.vertical != v {
 			a.stopDeskWatch()
@@ -264,13 +235,8 @@ func (a *app) setDeskVertical(v bool) {
 		a.changed()
 		return
 	}
-	// Each character of the line goes on its own way from where it lies
-	// to where it stands, or back. The window turns where it is: the
-	// other one is made around the middle of this one.
-	var src []deskSprite
-	if a.deskWin.IsVisible() && !s.DeskLock {
-		src = a.deskNowSprites()
-	}
+	// The window turns where it is: the other one is made around the middle
+	// of this one.
 	old := a.deskWin.Bounds()
 	w, h := deskVW, deskVH
 	if !v {
@@ -283,12 +249,6 @@ func (a *app) setDeskVertical(v bool) {
 	to.X, to.Y, _ = a.deskFitSpot(old.X+old.Width/2-w/2, old.Y+old.Height/2-h/2-deskShift(v), v)
 	a.desk.turnShift = deskShift(v)
 	to.Y += a.desk.turnShift
-	// The characters take over from the window before it goes: they show
-	// where it showed them until their own window is up, and only then is
-	// the window made again (finishDeskTurn), with no frame of nothing.
-	if a.startDeskTurn(src, old, to, v) {
-		return
-	}
 	a.turnDesk(v, to)
 }
 
@@ -301,7 +261,6 @@ func (a *app) turnDesk(v bool, to mygo.Rectangle) {
 	a.desk.turnShift = 0
 	// A long line slides afresh the other way: slid as far as it was
 	// across, it glided there down its column as it landed.
-	a.deskSlider = deskSlideState{}
 	a.stopDeskWatch()
 	a.dropFloat(&a.deskWin)
 	a.applyDeskLyrics()
@@ -317,7 +276,7 @@ func (a *app) deskSettleSoon() {
 	seq := a.desk.moves
 	var settle func()
 	settle = func() {
-		if a.deskWin == nil || a.desk.moves != seq || a.deskFly.win != nil {
+		if a.deskWin == nil || a.desk.moves != seq {
 			return
 		}
 		if mouseHeld() {
@@ -367,22 +326,16 @@ func (a *app) toggleDeskLyrics() {
 	s.DeskLyrics = !s.DeskLyrics
 	switch {
 	case s.DeskLyrics:
-		// Out of the button, to where the window goes: the flight after
-		// the window, to be over it.
-		x, y := a.deskSpot(s.DeskX, s.DeskY)
-		w, h := a.deskSize()
-		a.deskFly.coming = true
+		// Lite shows the window at once, without a flight from the button.
 		a.applyDeskLyrics()
-		a.deskFly.coming = false
-		if a.deskWin != nil && !a.startDeskFly(true, mygo.Rectangle{X: x, Y: y, Width: w, Height: h}) {
+		if a.deskWin != nil {
 			a.deskWin.SetOpacity(1)
 		}
 		if s.DeskHideStopped && !a.pl.Playing() {
 			a.toast = "桌面歌词会在开始播放后显示"
 		}
-	case a.deskWin != nil && a.startDeskFly(false, a.deskWin.Bounds()):
-		// It goes back into the button first, and its window after.
-		a.deskWin.SetIgnoreMouseEvents(true)
+	case a.deskWin != nil:
+		a.applyDeskLyrics()
 	default:
 		a.applyDeskLyrics()
 	}
@@ -460,7 +413,7 @@ func (a *app) deskLookOf(id string) deskLook {
 // lo and hi, opaque.
 func lumWithin(c ui.Color, lo, hi float64) ui.Color {
 	c.A = 255
-	switch l := luminance(c); {
+	switch l := float64(luminance(c)); {
 	case l > hi:
 		return c.Mix(ui.RGB(0, 0, 0), float32(1-hi/l))
 	case l < lo:
@@ -486,9 +439,6 @@ func (a *app) deskView(c *ui.Context) {
 	look := a.deskLookOf(s.DeskStyle)
 	main, next := a.deskLines()
 	nextSize := a.deskNextSize(next, 19*scale)
-	// While the line flies out of its button, or back, the flight shows
-	// it; and the line under it comes in once it is down.
-	shown, nextShown := a.deskFlyShown(c.Now())
 	// The lyrics hang from a line under the room for their tools, rather
 	// than in the middle: the tools stay just over them however many lines
 	// or how large, and the line sung stays put as the one under it comes
@@ -510,7 +460,7 @@ func (a *app) deskView(c *ui.Context) {
 	}
 	a.deskDraggable(root).Children(func() {
 		if s.DeskVertical {
-			a.desk.bodyAt = a.deskStanding(c, main, next, pos, look, 19*scale, shown, nextShown)
+			a.desk.bodyAt = a.deskStanding(c, main, next, pos, look, 19*scale)
 			a.deskControls(c, look, over)
 			return
 		}
@@ -523,21 +473,11 @@ func (a *app) deskView(c *ui.Context) {
 		if o := a.deskOpacity(); o < 1 {
 			body.Opacity(o)
 		}
-		// The line changing: the new one rising in as the one before goes
-		// up and out, over it (#173).
-		in, out := a.deskSwapping(c, main, next, a.deskFly.win != nil || shown < 1)
-		inAlpha, inY, outAlpha, outY := a.deskSwapPose(in, out)
 		body.Children(func() {
 			now := ui.Column(c.Key("now")).Gap(3).AlignItems(align)
-			if in < 1 {
-				now.Opacity(inAlpha).Translate(0, inY)
-			}
 			now.Children(func() {
 				if main.reading != "" {
-					reading := a.deskLine(c, "reading", main.reading, nil, pos, a.deskNextSize(main.reading, deskReadingSize*scale), look, false, false)
-					if nextShown < 1 {
-						reading.Opacity(nextShown)
-					}
+					a.deskLine(c, "reading", main.reading, nil, pos, a.deskNextSize(main.reading, deskReadingSize*scale), look, false, false)
 				}
 				var line ui.Element
 				if main.scroll {
@@ -547,23 +487,10 @@ func (a *app) deskView(c *ui.Context) {
 				}
 				// Where it lies, for the characters flying to it, or from it.
 				a.deskLineAt = line.LayoutBounds()
-				if a.deskFly.win != nil {
-					a.deskFly.at = a.deskLineAt
-				}
-				if shown < 1 {
-					line.Opacity(shown)
-				}
 				if next != "" {
-					under := a.deskLine(c, "next", next, nil, pos, nextSize, look, false, false)
-					if nextShown < 1 {
-						under.Opacity(nextShown)
-						c.AnimationFrame()
-					}
+					a.deskLine(c, "next", next, nil, pos, nextSize, look, false, false)
 				}
 			})
-			if out < 1 {
-				a.deskSwapOld(c, look, scale, align, look.pill.A > 0, outAlpha, outY)
-			}
 		})
 		a.deskControls(c, look, over)
 	})
@@ -585,7 +512,7 @@ func (a *app) deskControls(c *ui.Context, look deskLook, over bool) {
 // deskStanding is the lyrics standing up: character under character, the
 // line sung on the right, in columns from the right if it is long, and the
 // one under it, or its translation, to its left.
-func (a *app) deskStanding(c *ui.Context, main deskMain, next string, pos time.Duration, look deskLook, nextSize, shown, nextShown float32) ui.Rect {
+func (a *app) deskStanding(c *ui.Context, main deskMain, next string, pos time.Duration, look deskLook, nextSize float32) ui.Rect {
 	// Room between the columns: a line's words lying on their side reach
 	// past their column a little, and touched its translation's (1.3.10).
 	body := a.deskDraggable(ui.Row(c.Key("body")).Gap(14).AlignItems(ui.Start))
@@ -598,67 +525,34 @@ func (a *app) deskStanding(c *ui.Context, main deskMain, next string, pos time.D
 		body.Opacity(o)
 	}
 	room := a.deskStandRoom()
-	// Where each character of the line sung stands, for those flying to
-	// it or from it: laid out anew each frame.
-	a.deskStood = a.deskStood[:0]
+	// Where each character of the line sung stands, laid out anew each
+	// frame.
 	body.Children(func() {
-		under := func(e ui.Element) {
-			if nextShown < 1 {
-				e.Opacity(nextShown)
-				c.AnimationFrame()
-			}
-		}
 		if next != "" {
-			under(a.deskColumns(c, "next", []rune(next), func(int) ui.Color { return look.second }, nextSize, 700, room, look, false))
+			a.deskColumns(c, "next", []rune(next), func(int) ui.Color { return look.second }, nextSize, 700, room, look, false)
 		}
 		chars, colors := a.deskChars(main, look, pos)
 		a.deskLit = -1
-		if len(main.words) > 0 && a.settings.DeskWords {
-			a.deskLit = deskSungRunes(main.words, pos)
-		}
 		defer func() { a.deskLit = -1 }()
-		var line ui.Element
 		if main.scroll {
-			line = a.deskScrollColumn(c, main, chars, colors, pos, room, look)
+			a.deskScrollColumn(c, main, chars, colors, pos, room, look)
 		} else {
-			line = a.deskColumns(c, "main", chars, func(i int) ui.Color { return colors[i] }, main.size, 800, room, look, true)
-		}
-		if shown < 1 {
-			line.Opacity(shown)
+			a.deskColumns(c, "main", chars, func(i int) ui.Color { return colors[i] }, main.size, 800, room, look, true)
 		}
 		if main.reading != "" {
-			under(a.deskColumns(c, "reading", []rune(main.reading), func(int) ui.Color { return look.second }, nextSize*deskReadingSize/19, 700, room, look, false))
+			a.deskColumns(c, "reading", []rune(main.reading), func(int) ui.Color { return look.second }, nextSize*deskReadingSize/19, 700, room, look, false)
 		}
 	})
 	return body.LayoutBounds()
 }
 
-// deskChars returns the characters of the line sung, and the color of each:
-// lit with its word, as the line lying down lights them.
+// deskChars returns the characters of the line sung, all in the lit color:
+// Lite lights the current line as a whole.
 func (a *app) deskChars(m deskMain, look deskLook, pos time.Duration) ([]rune, []ui.Color) {
 	var chars []rune
 	var colors []ui.Color
-	if len(m.words) == 0 {
-		for _, r := range m.text {
-			chars, colors = append(chars, r), append(colors, look.sung)
-		}
-		return chars, colors
-	}
-	// Each character sung through is lit, and those to come, the one being
-	// sung among them, are not: standing, that one is cut across where the
-	// singing is (deskColumn, deskLit).
-	lit := float32(1e9)
-	if a.settings.DeskWords {
-		lit = deskSungRunes(m.words, pos)
-	}
-	for i := range m.words {
-		for _, r := range m.words[i].Text {
-			ink := look.unsung
-			if float32(len(chars)+1) <= lit+0.001 {
-				ink = look.sung
-			}
-			chars, colors = append(chars, r), append(colors, ink)
-		}
+	for _, r := range m.text {
+		chars, colors = append(chars, r), append(colors, look.sung)
 	}
 	return chars, colors
 }
@@ -756,9 +650,6 @@ func (a *app) deskColumn(c *ui.Context, key int, pieces []deskPiece, color func(
 				if p.text == "" {
 					continue
 				}
-				if record && k == "ink" {
-					a.deskStood = append(a.deskStood, deskStood{piece: p, size: size, at: box.LayoutBounds()})
-				}
 				draw := func(col ui.Color) {
 					t := ui.Text(c, p.text).FontSize(size).FontWeight(weight).SingleLine().TextColor(col)
 					if !p.sideways {
@@ -836,27 +727,13 @@ func (a *app) deskColumn(c *ui.Context, key int, pieces []deskPiece, color func(
 }
 
 // deskNextChange returns how long until the desktop lyrics show something
-// else: the next line, the next word to light, or a frame while one lights.
+// else: the next line. Lite lights the whole line, so words need no frames.
 func (a *app) deskNextChange(lines []lyrics.Line, pos time.Duration) time.Duration {
 	const frame = 40 * time.Millisecond
-	// While a word lights, more often: the line lights across it, as far as
-	// it is sung (deskSwept), and moved 40 ms at a time it was seen to step.
-	const lighting = 25 * time.Millisecond
 	wait := time.Second
 	cur := lyrics.Index(lines, pos)
 	if cur+1 < len(lines) {
 		wait = min(wait, lines[cur+1].At-pos)
-	}
-	if cur >= 0 && a.settings.DeskWords {
-		for _, wd := range lines[cur].Words {
-			if pos < wd.Start {
-				wait = min(wait, wd.Start-pos)
-				break
-			}
-			if pos < wd.End {
-				return lighting
-			}
-		}
 	}
 	if sp := a.pl.Speed(); sp > 0 {
 		wait = time.Duration(float64(wait) / sp)
@@ -869,21 +746,14 @@ func (a *app) deskNextChange(lines []lyrics.Line, pos time.Duration) time.Durati
 // over them while the pointer is over them (showDeskUnlock): it comes in.
 func (a *app) deskUnlockView(c *ui.Context) {
 	a.floatTheme(c)
-	k := float32(1)
-	if since := a.desk.unlockSince; !since.IsZero() && a.motion != motionOff {
-		if k = easeRange(clamp01(float32(c.Now().Sub(since))/float32(160*time.Millisecond)), 0, 1); k < 1 {
-			c.AnimationFrame()
-		}
-	}
-	ui.Row(c.Key("unlock-row")).Fill().Justify(ui.Center).AlignItems(ui.Center).Opacity(k).Scale(0.85+0.15*k, 0.85+0.15*k).Children(func() {
+	ui.Row(c.Key("unlock-row")).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 		b := ui.ButtonBase(c.Key("unlock")).Size(30, 30).Radius(999).Center().FocusRing(false).Label("解锁桌面歌词")
-		fade := ui.Animation{Duration: 120 * time.Millisecond}
 		bg, fg := a.miniSurface().Alpha(0.78), white.Alpha(0.8)
 		if b.Hovered() {
 			bg, fg = a.miniSurface().Alpha(0.96), white
 		}
-		b.Background(b.AnimateColor("bg", bg, fade)).TextColor(b.AnimateColor("fg", fg, fade)).
-			Border(1, white.Alpha(0.14)).Shadow(0, 6, 16, -6, ui.RGBA(0, 0, 0, 0.5))
+		b.Background(b.AnimateColor("bg", bg, motionHover)).TextColor(b.AnimateColor("fg", fg, motionHover)).
+			Border(1, white.Alpha(0.14))
 		b.Children(func() { ui.Icon(c, iconUnlock).Size(14, 14) })
 		if b.Clicked() {
 			a.toggleDeskLock()
@@ -939,14 +809,6 @@ func (a *app) deskLine(c *ui.Context, key, text string, words []lyrics.Word, pos
 		}
 		var line ui.Element
 		switch {
-		case byWord && a.settings.DeskWords:
-			// Lit as far as it is sung (deskSwept), on its one row.
-			at, edge := a.deskSweepX(words, ui.Font{Family: a.deskFamily(), Size: size, Weight: 800}, pos)
-			line = ui.Box(c.Key("words")).Top(0).Bottom(0).Right(0).PassThrough().Children(func() {
-				deskSwept(c, at, edge, size, func(key any, lit float32) ui.Element {
-					return lay(key, flat(look.unsung.Mix(look.sung, lit)))
-				})
-			})
 		case main:
 			line = lay("words", flat(look.sung))
 		default:
@@ -976,7 +838,6 @@ func (a *app) deskTools(c *ui.Context, look deskLook, shown bool) {
 			style = i
 		}
 	}
-	fade := ui.Animation{Duration: 120 * time.Millisecond}
 	// Each side the tools may be on has a capsule of its own, deskToolsGap
 	// from the lyrics, which grows out of their edge as it comes and goes
 	// back into it as it leaves (desk_edge.go): the tools going over to the
@@ -1008,40 +869,23 @@ func (a *app) deskTools(c *ui.Context, look deskLook, shown bool) {
 		if k <= 0.002 {
 			continue
 		}
-		holder.Children(func() { a.deskToolsBar(c, look, side, on, k, style, size, fade) })
+		holder.Children(func() { a.deskToolsBar(c, look, side, on, k, style, size) })
 	}
 }
 
-// deskToolsOutEase lets the tools go quickly, and gently at first.
-var deskToolsOutEase = ui.CubicBezier(0.4, 0, 1, 1)
-
-// deskToolsIn is how far the capsule of e has come in, 0 to 1, as it comes
-// in, on, or goes: in on a soft spring, a little past and back, and out
-// quicker, all at once with motion off.
+// deskToolsIn is how far the capsule of e has come in, 0 to 1.
 func (a *app) deskToolsIn(e ui.Element, on bool) float32 {
-	if a.motion == motionOff {
-		return e.Jump("in", b2f(on))
-	}
-	if on {
-		return e.AnimateTo("in", 1, ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.12}})
-	}
-	return e.AnimateTo("in", 0, ui.Animation{Duration: 140 * time.Millisecond, Ease: deskToolsOutEase})
+	return e.Jump("in", b2f(on))
 }
 
-// deskToolsFollow is where the capsule of e, in k, goes to be at r: it glides
-// after the lyrics as they grow or shrink, a line coming or a reading over
-// it, and slides along their side; away, it is there at once.
+// deskToolsFollow is where the capsule of e, in k, goes to be at r.
 func (a *app) deskToolsFollow(e ui.Element, r ui.Rect, k float32) (float32, float32) {
-	if k < 0.02 || a.motion == motionOff {
-		return e.Jump("x", r.X), e.Jump("y", r.Y)
-	}
-	glide := ui.Animation{Spring: ui.SpringOptions{Duration: 380 * time.Millisecond}}
-	return e.AnimateTo("x", r.X, glide), e.AnimateTo("y", r.Y, glide)
+	return e.Jump("x", r.X), e.Jump("y", r.Y)
 }
 
 // deskToolsBar is the capsule of tools on side of the lyrics, come in as far
 // as k: on is whether it is the side they are on, the one the pointer finds.
-func (a *app) deskToolsBar(c *ui.Context, look deskLook, side deskSide, on bool, k float32, style int, size func(float64), fade ui.Animation) {
+func (a *app) deskToolsBar(c *ui.Context, look deskLook, side deskSide, on bool, k float32, style int, size func(float64)) {
 	s := &a.settings
 	vertical := a.desk.vertical
 	var bar ui.Element
@@ -1051,27 +895,11 @@ func (a *app) deskToolsBar(c *ui.Context, look deskLook, side deskSide, on bool,
 		bar = ui.Row(c.Key("tools")).Height(deskToolsThick)
 	}
 	bar.Padding(2).Gap(1).Radius(999).AlignItems(ui.Center).
-		Background(a.miniSurface().Alpha(0.94)).Border(1, white.Alpha(0.14)).Shadow(0, 6, 16, -6, ui.RGBA(0, 0, 0, 0.5))
+		Background(a.miniSurface().Alpha(0.94)).Border(1, white.Alpha(0.14))
 	if on {
 		a.desk.toolsAt = bar.LayoutBounds()
 	}
 	bar.Opacity(min(k, 1))
-	if a.motion == motionFull {
-		// Out of the lyrics' edge: from it, toward where it goes.
-		away := (1 - k) * 10
-		scale := 0.9 + 0.1*k
-		switch side {
-		case deskToolsOver:
-			bar.TransformOrigin(0.5, 1).Translate(0, away)
-		case deskToolsUnder:
-			bar.TransformOrigin(0.5, 0).Translate(0, -away)
-		case deskToolsLeft:
-			bar.TransformOrigin(1, 0.5).Translate(away, 0)
-		case deskToolsRight:
-			bar.TransformOrigin(0, 0.5).Translate(-away, 0)
-		}
-		bar.Scale(scale, scale)
-	}
 	bar.Children(func() {
 		// Every button keeps its width, whatever it says: one that changed
 		// would move those beside it from under the pointer, between two
@@ -1082,12 +910,7 @@ func (a *app) deskToolsBar(c *ui.Context, look deskLook, side deskSide, on bool,
 			if b.Hovered() {
 				bg, fg = hot, white
 			}
-			b.Background(b.AnimateColor("bg", bg, fade)).TextColor(b.AnimateColor("fg", fg, fade))
-			press := ui.Pose{}
-			if b.Pressed() {
-				press.Scale = 0.9
-			}
-			b.AnimatePose(press, ui.Snappy).Children(inside)
+			b.Background(b.AnimateColor("bg", bg, motionHover)).TextColor(b.AnimateColor("fg", fg, motionHover)).Children(inside)
 			if b.Clicked() {
 				do()
 			}
@@ -1169,311 +992,4 @@ func (a *app) miniSurface() ui.Color {
 		tint = art.tint
 	}
 	return ui.Hex("#141418").Mix(tint, 0.3)
-}
-
-// How the player goes between the bar of the main window and the mini window.
-const morphTime = 460 * time.Millisecond
-
-// A floatMorph is the player on its way: the bar's capsule and its cover, going
-// over the screen, which is what shows the small window is the bar of the large
-// one. It is drawn on a clear window as large as its way.
-type floatMorph struct {
-	win       *mygo.Window
-	toMini    bool
-	box, disc [2]ui.Rect // from and to, in that window
-	corner    [2]float32 // the capsule's, from and to
-	round     [2]float32 // the cover's corners, from and to
-	square    bool       // the mini window is the square, the cover filling it
-	artPx     int        // the size of the cover asked, the mini window's
-	placed    bool       // the mini window is there, not yet shown
-	at        time.Time
-	handed    bool // the mini window has come in, or gone
-	ending    int  // frames since it arrived, to leave the mini window showing
-}
-
-// barOnScreen returns where the bar of the main window and its cover are, on
-// the screen.
-func (a *app) barOnScreen() (bar, cover ui.Rect) {
-	cb := a.win.ContentBounds()
-	at := func(r ui.Rect) ui.Rect {
-		return ui.Rect{X: float32(cb.X) + r.X, Y: float32(cb.Y) + r.Y, W: r.W, H: r.H}
-	}
-	return at(a.barBox), at(a.barSpot.cover)
-}
-
-// startMorph sends the player between the bar and the mini window at x and y,
-// and reports whether it could: otherwise it is there at once.
-func (a *app) startMorph(x, y int, toMini bool) bool {
-	bar, cover := a.barOnScreen()
-	if a.motion != motionFull || a.tray == nil || a.morph.win != nil || bar.W == 0 || automationQuiet() {
-		return false
-	}
-	mw, mh := a.miniSize()
-	mini := ui.Rect{X: float32(x), Y: float32(y), W: float32(mw), H: float32(mh)}
-	disc := ui.Rect{X: mini.X + 14, Y: mini.Y + 12, W: miniDisc, H: miniDisc}
-	if at := a.more.miniCoverAt; at.W > 0 && at.X+at.W <= mini.W && at.Y+at.H <= mini.H {
-		disc = ui.Rect{X: mini.X + at.X, Y: mini.Y + at.Y, W: at.W, H: at.H}
-	}
-	left := int(min(bar.X, mini.X)) - 8
-	top := int(min(bar.Y, mini.Y)) - 8
-	w := int(max(bar.X+bar.W, mini.X+mini.W)) + 8 - left
-	h := int(max(bar.Y+bar.H, mini.Y+mini.H)) + 8 - top
-	in := func(r ui.Rect) ui.Rect {
-		return ui.Rect{X: r.X - float32(left), Y: r.Y - float32(top), W: r.W, H: r.H}
-	}
-	m := &a.morph
-	*m = floatMorph{toMini: toMini}
-	// The cover keeps its corners at either end: round on a turning disc,
-	// square on a card, as large as the window's on the square.
-	barRound := min(a.barSpot.radius, cover.W/2)
-	miniRound := disc.W / 2
-	if r := a.more.miniCoverRound; r > 0 && a.more.miniCoverAt.W > 0 {
-		miniRound = min(r, disc.W/2)
-	}
-	m.box, m.disc, m.corner = [2]ui.Rect{in(bar), in(mini)}, [2]ui.Rect{in(cover), in(disc)}, [2]float32{bar.H / 2, 26}
-	m.round = [2]float32{barRound, miniRound}
-	m.square = miniRound >= 26 && disc.W >= mini.W-0.5
-	m.artPx = miniArtPx(disc.W, disc.H)
-	if tr := a.pl.Current(); tr != nil {
-		a.art.get(netease.Sized(tr.Album.PicURL, m.artPx), false) // asked now, there when it lands
-	}
-	if !toMini {
-		m.box[0], m.box[1] = m.box[1], m.box[0]
-		m.disc[0], m.disc[1] = m.disc[1], m.disc[0]
-		m.corner[0], m.corner[1] = m.corner[1], m.corner[0]
-		m.round[0], m.round[1] = m.round[1], m.round[0]
-	}
-	m.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: w, Height: h, Content: ui.View(a.morphView)})
-	// Placed before it shows: shown first, it shows a frame where a new
-	// window goes before it moves.
-	m.win.SetPosition(left, top)
-	m.win.SetAlwaysOnTop(true)
-	m.win.SetIgnoreMouseEvents(true)
-	m.win.Show()
-	return true
-}
-
-// morphView draws the player on its way, and fades the main window as it
-// goes from it or comes back to it.
-func (a *app) morphView(c *ui.Context) {
-	a.floatTheme(c)
-	m := &a.morph
-	if m.win == nil {
-		return
-	}
-	now := c.Now()
-	if m.at.IsZero() {
-		m.at = now
-	}
-	t := clamp01(float32(now.Sub(m.at)) / float32(morphTime))
-	// The window comes in over the capsule as that arrives, or goes off it
-	// before that leaves: what is on it doesn't pop in, or out.
-	const handOver = 0.62
-	var move float32
-	if m.toMini {
-		move = t
-		a.win.SetOpacity(float64(1 - easeRange(t, 0, 0.75)))
-		// The window is made at the start, but shown only as the capsule
-		// arrives, as before: made as it should show, its making is a
-		// stall the capsule waits on; shown unseen, it draws nothing until
-		// it is seen, and pops in whole at the end of its fade.
-		if !m.placed {
-			m.placed = true
-			a.makeMini()
-		}
-		if t >= handOver {
-			if !m.handed {
-				m.handed = true
-				a.placeMini()
-			}
-			a.miniWin.SetOpacity(float64(easeRange(t, handOver, 1)))
-		}
-	} else {
-		move = clamp01((t - 0.14) / 0.86)
-		// The window is all there before the capsule lands, for the bar's
-		// glass to be there to melt into.
-		a.win.SetOpacity(float64(easeRange(t, 0.2, 0.72)))
-		if !m.handed {
-			a.miniWin.SetOpacity(float64(1 - easeRange(t, 0, 0.2)))
-			if t >= 0.2 {
-				m.handed = true
-				a.miniWin.Hide()
-				a.miniWin.SetOpacity(1)
-			}
-		}
-	}
-	k := 1 - (1-move)*(1-move)*(1-move)
-	box, disc := lerpRect(m.box[0], m.box[1], k), lerpRect(m.disc[0], m.disc[1], k)
-	if m.square {
-		// The cover is to fill the capsule, clipped to it: going out it
-		// grows a little ahead of it, and coming back stays filling it a
-		// little longer, so the two meet gently rather than at the last
-		// frame.
-		kc := 1 - (1-move)*(1-move)*(1-move)*(1-move)*(1-move)
-		if !m.toMini {
-			kc = k * k
-		}
-		disc = lerpRect(m.disc[0], m.disc[1], kc)
-	}
-	// Back on the bar, the solid capsule clears into the bar's glass under
-	// it: its fill thins first, its edge and shadow after, and its cover
-	// last, onto the bar's own.
-	fill, edge, cover := float32(1), float32(1), float32(1)
-	if !m.toMini {
-		fill = 1 - easeRange(move, 0.5, 0.92)
-		edge = 1 - easeRange(move, 0.7, 1)
-		cover = 1 - easeRange(move, 0.8, 1)
-	}
-	corner := lerp(m.corner[0], m.corner[1], k)
-	capsule := ui.Box(c.Key("capsule")).Absolute().Left(box.X).Top(box.Y).Size(box.W, box.H).Radius(corner).
-		Background(a.miniSurface().Alpha(fill)).Border(1, white.Alpha((0.14+0.12*(1-fill))*edge)).
-		Shadow(0, 12, 30, -10, ui.RGBA(0, 0, 0, 0.45*fill))
-	tr := a.pl.Current()
-	discs := m.round[0] >= m.disc[0].W/2-0.5 && m.round[1] >= m.disc[1].W/2-0.5
-	switch {
-	case tr == nil || cover <= 0:
-	case discs && a.spins():
-		a.barDisc(c, tr, disc.W, discSmooth).Absolute().Left(disc.X).Top(disc.Y).Opacity(cover)
-	default:
-		// Its corners go from the one end's to the other's, rather than a
-		// disc that turns square as the mini window takes over; inside the
-		// capsule, which clips it to its own.
-		r := lerp(m.round[0], m.round[1], k)
-		if m.square {
-			capsule.Clip()
-		}
-		capsule.Children(func() {
-			ui.Box(c.Key("morph-cover")).Absolute().Left(disc.X-box.X).Top(disc.Y-box.Y).Size(disc.W, disc.H).Radius(r).Opacity(cover).
-				Shadow(0, 6, 18, -6, ui.RGBA(0, 0, 0, 0.4*cover*(1-b2f(m.square)))).Children(func() {
-				a.coverFill(c, tr.Album.PicURL, m.artPx, r)
-				if m.square {
-					// The square's shade, coming as the cover grows into it.
-					near := easeRange(k, 0.45, 1)
-					if !m.toMini {
-						near = 1 - easeRange(k, 0, 0.55)
-					}
-					ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Opacity(near).PassThrough().
-						Draw(func(p *ui.Painter, rr ui.Rect) { drawSquareShade(p, rr, 0) })
-				}
-			})
-		})
-	}
-	c.AnimationFrame()
-	if t < 1 {
-		return
-	}
-	if m.ending++; m.ending < 3 {
-		return
-	}
-	win, toMini := m.win, m.toMini
-	m.win = nil
-	// Not from within its own frame.
-	a.post(func() {
-		win.Hide()
-		win.Destroy()
-		if toMini {
-			a.hideMain()
-		} else {
-			a.dropFloat(&a.miniWin)
-		}
-		a.win.SetOpacity(1)
-	})
-}
-
-// placeMini shows the mini window where it goes.
-func (a *app) placeMini() {
-	s := &a.settings
-	a.makeMini()
-	x, y := a.miniSpot(s.MiniX, s.MiniY)
-	w, h := a.miniSize()
-	a.miniWin.SetOpacity(0)
-	a.miniWin.SetBounds(mygo.Rectangle{X: x, Y: y, Width: w, Height: h})
-	if automationQuiet() {
-		// The AI's switch: behind what the listener works in.
-		a.miniWin.ShowInactive()
-	} else {
-		a.miniWin.Show()
-	}
-	a.applyMiniLayer()
-	if a.morph.win == nil {
-		a.miniWin.SetOpacity(1)
-	}
-}
-
-// makeMini makes the mini window, hidden, if it isn't made.
-func (a *app) makeMini() {
-	s := &a.settings
-	if a.miniWin == nil {
-		x, y := a.miniSpot(s.MiniX, s.MiniY)
-		w, h := a.miniSize()
-		a.miniWin = a.floatWindow(" 迷你窗口", x, y, w, h, a.miniView, a.closeMini)
-		// Kept on the desktop, it goes back under the others once used.
-		a.miniWin.OnFocus(func() { a.post(a.sinkMini) })
-		a.miniWin.OnBlur(func() { a.post(a.sinkMini) })
-		a.miniWin.OnMove(func() {
-			if a.miniWin != nil && a.miniWin.IsVisible() {
-				b := a.miniWin.Bounds()
-				s.MiniX, s.MiniY = b.X, b.Y
-			}
-		})
-	}
-}
-
-// onShowMini, when set, stands in for showMini, for the tests.
-var onShowMini func(*app)
-
-// onCloseMini, when set, stands in for closeMini, for the tests.
-var onCloseMini func(*app)
-
-// onMiniOpen, when set, stands in for the mini window's visibility, for the tests.
-var onMiniOpen func(*app) bool
-
-// showMini puts the player in its small window, in place of the main one: the
-// bar goes there, and the window around it fades.
-func (a *app) showMini() {
-	if onShowMini != nil {
-		onShowMini(a)
-		return
-	}
-	if a.win == nil || a.morph.win != nil {
-		return
-	}
-	s := &a.settings
-	x, y := a.miniSpot(s.MiniX, s.MiniY)
-	if !a.startMorph(x, y, true) {
-		a.placeMini()
-		a.hideMain()
-	}
-}
-
-// closeMini goes back to the main window: the small one goes back into its bar.
-func (a *app) closeMini() {
-	if onCloseMini != nil {
-		onCloseMini(a)
-		return
-	}
-	if a.morph.win != nil {
-		return
-	}
-	a.closeMiniMore()
-	var x, y int
-	if a.miniWin != nil {
-		b := a.miniWin.Bounds()
-		x, y = b.X, b.Y
-	}
-	if a.miniWin != nil && a.startMorph(x, y, false) {
-		a.win.SetOpacity(0)
-	} else if a.miniWin != nil {
-		a.dropFloat(&a.miniWin)
-	}
-	if automationQuiet() && a.win != nil {
-		// The main window takes the Mini window's place again, behind
-		// what the listener works in: the AI's close takes no keyboard.
-		if a.win.IsMinimized() {
-			a.win.Restore()
-		}
-		a.win.ShowInactive()
-		return
-	}
-	a.showMain()
 }

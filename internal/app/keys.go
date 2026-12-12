@@ -300,7 +300,7 @@ func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect, set lyricToolSet) 
 			ui.Row(c.Key(key)).Height(32).Padding(2).Radius(999).AlignItems(ui.Center).
 				Background(white.Alpha(0.04)).Children(chips)
 		}
-		fade := ui.Animation{Duration: 120 * time.Millisecond}
+		fade := motionHover
 		// Every button keeps its width, whatever it says: one that changed
 		// would move the ones beside it from under the pointer, between two
 		// clicks.
@@ -317,7 +317,6 @@ func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect, set lyricToolSet) 
 			fg = b.AnimateColor("fg", fg, fade)
 			b.Children(func() { label(fg).FontWeight(600).SingleLine() })
 			if b.Clicked() {
-				a.pressedFrom(b, 13)
 				do()
 				a.changed()
 			}

@@ -205,7 +205,6 @@ func (a *app) podcastPage(c *ui.Context) {
 		ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 8, 0).Children(func() {
 			a.headCover(c, pod.PicURL)
 			info := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8)
-			a.loadedIn(info, 0)
 			info.Children(func() {
 				kind := "播客"
 				if pod.Category != "" {

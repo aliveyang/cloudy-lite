@@ -56,7 +56,7 @@ func (a *app) shortcutShown(act shortcutAction) (key string, held bool) {
 }
 
 // keysHolder says who holds the keys Cloudy could not register, ready for
-// what follows: "另一个 Cloudy " with its space before the Chinese.
+// what follows: "另一个 Cloudy Lite " with its space before the Chinese.
 func (a *app) keysHolder() string {
 	return holderWords(a.keys.holder)
 }

@@ -24,7 +24,6 @@ func TestPrivateReadConversation(t *testing.T) {
 	a, fake := privateTestApp(t)
 	backend := &privateReadBackend{fakePrivateMessages: fake, reads: make(chan int64, 8)}
 	a.dm.client = backend
-	a.settings.Motion = "off"
 	chat := a.dm.chats[90002]
 	for i := range 60 {
 		chat.messages = append(chat.messages, netease.PrivateMessage{ID: int64(i + 1), Time: int64(1000 + i), From: chat.user, Raw: `{"msg":"合成已读历史"}`})

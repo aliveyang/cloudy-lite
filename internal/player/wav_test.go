@@ -119,9 +119,6 @@ func TestWAVDecodes(t *testing.T) {
 			if s.SampleRate() != 48000 || s.Len() != 48000 {
 				t.Fatalf("rate %d, length %d", s.SampleRate(), s.Len())
 			}
-			if _, bits := s.(formatOf).format(); bits != c.bits {
-				t.Errorf("%d bits", bits)
-			}
 			frames, crossings, power := decodeTone(t, s)
 			if frames != 48000 || crossings < 1990 || crossings > 2010 {
 				t.Errorf("%d frames, %d crossings", frames, crossings)

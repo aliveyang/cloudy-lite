@@ -8,7 +8,19 @@ import (
 var (
 	procFindWindowExW = user32.NewProc("FindWindowExW")
 	procGetWindowZ    = user32.NewProc("GetWindow")
+	procSetWindowPos  = user32.NewProc("SetWindowPos")
 )
+
+// sinkWindow puts the window hwnd under all the others, over the desktop,
+// without activating, moving or resizing it.
+func sinkWindow(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	const hwndBottom = 1
+	const swpNoSize, swpNoMove, swpNoActivate = 0x0001, 0x0002, 0x0010
+	procSetWindowPos.Call(hwnd, hwndBottom, 0, 0, 0, 0, swpNoSize|swpNoMove|swpNoActivate)
+}
 
 // taskbarClasses are the classes of the taskbars: the main screen's, and
 // those of the others.
@@ -67,7 +79,7 @@ func keepOverTaskbar(hwnd uintptr) bool {
 		if after == 0 {
 			after = hwndTopmost
 		}
-		procSetWindowPosMini.Call(hwnd, after, 0, 0, 0, 0, swpNoSize|swpNoMove|swpNoActivate|swpNoOwnerZOrder)
+		procSetWindowPos.Call(hwnd, after, 0, 0, 0, 0, swpNoSize|swpNoMove|swpNoActivate|swpNoOwnerZOrder)
 		return true
 	}
 	return false

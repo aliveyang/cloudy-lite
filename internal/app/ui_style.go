@@ -299,9 +299,6 @@ func (a *app) roamSection(c *ui.Context) {
 // lets them through. The settings' cards keep theirs, over their own window.
 func (a *app) roamCardBox(c *ui.Context) ui.Element {
 	fill, edge := a.cardColors()
-	if !a.pal.dark && a.settings.mainGlass() {
-		fill, edge = white.Alpha(0.25), white.Alpha(0.5)
-	}
 	return ui.Column(c).Padding(roamPad-2, roamPad, roamPad, roamPad).Radius(20).Background(fill).Border(0.5, edge)
 }
 
@@ -368,11 +365,6 @@ func (a *app) languagePill(c *ui.Context, s *roamStyle) {
 	}
 	pill.Background(pill.AnimateColor("bg", bg, motionHover))
 	pill.Border(1, pill.AnimateColor("edge", edge, motionHover))
-	if pill.Pressed() {
-		pill.AnimatePose(ui.Pose{Scale: 0.96}, ui.Snappy)
-	} else {
-		pill.AnimatePose(ui.Pose{}, ui.Snappy)
-	}
 	pill.Children(func() {
 		if s.icon != nil {
 			ui.Icon(c, s.icon).Size(16, 16).TextColor(ink)
@@ -401,11 +393,6 @@ func (a *app) shuffleTile(c *ui.Context) {
 	}
 	tile.Background(tile.AnimateColor("bg", bg, motionHover))
 	tile.Border(1, tile.AnimateColor("edge", edge, motionHover))
-	if tile.Pressed() {
-		tile.AnimatePose(ui.Pose{Scale: 0.97}, ui.Snappy)
-	} else {
-		tile.AnimatePose(ui.Pose{}, ui.Snappy)
-	}
 	tile.Children(func() {
 		ui.Icon(c, iconShuffle).Size(22, 22).TextColor(p.muted)
 		ui.Text(c, "随机漫游").FontSize(13.5).FontWeight(500).TextColor(p.muted).SingleLine()
@@ -448,14 +435,6 @@ func (a *app) styleTile(c *ui.Context, s *roamStyle) ui.Element {
 	}
 	tile.Background(tile.AnimateColor("bg", bg, motionHover))
 	tile.BorderColor(tile.AnimateColor("edge", edge, motionHover))
-	lift := ui.Pose{}
-	if tile.Hovered() {
-		lift.Y = -2
-	}
-	if tile.Pressed() {
-		lift = ui.Pose{Scale: 0.97}
-	}
-	tile.AnimatePose(lift, ui.Snappy)
 	tile.Children(func() {
 		// Under the pointer the icon lights up: a blurred copy of it in the
 		// accent shows through behind the sharp one. The copy is a normal
@@ -463,7 +442,7 @@ func (a *app) styleTile(c *ui.Context, s *roamStyle) ui.Element {
 		glow := tile.Hovered()
 		ui.Box(c).Size(22, 22).Children(func() {
 			if glow {
-				ui.Box(c).Size(22, 22).Blur(6).Opacity(0.8).Center().Children(func() {
+				ui.Box(c).Size(22, 22).Opacity(0.8).Center().Children(func() {
 					if s.icon != nil {
 						ui.Icon(c, s.icon).Size(22, 22).TextColor(p.accent)
 					} else {

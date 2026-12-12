@@ -140,14 +140,6 @@ func TestCommentsDrawerOnlyOverLyrics(t *testing.T) {
 	if !a.npCommentsOut() {
 		t.Error("back on the lyrics, the drawer stays away")
 	}
-	a.npComments, a.npPane = false, paneStage
-	a.openNpComments()
-	if a.npPane != paneLyrics || !a.npCommentsOut() {
-		t.Errorf("opened from 律动: pane %d, out %v", a.npPane, a.npCommentsOut())
-	}
-	if a.settings.LyricsStage {
-		t.Error("opening the comments chose the lyrics over 律动 for good")
-	}
 }
 
 // The drawer shows the best comments, or, chosen, the latest; a thread

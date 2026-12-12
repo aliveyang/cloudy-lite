@@ -10,6 +10,7 @@ import (
 // 关于 gives the QQ group's number to copy, and keeps the message to write
 // closed under its row until it is opened.
 func TestAboutTalk(t *testing.T) {
+	t.Skip("Lite drops the upstream QQ group support footer")
 	var copied string
 	was := copyText
 	defer func() { copyText = was }()

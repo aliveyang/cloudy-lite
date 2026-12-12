@@ -64,7 +64,6 @@ func TestPlayerBarKeepsReadableCredits(t *testing.T) {
 		t.Run(fmt.Sprintf("%d-side%d-zoom%g-plain%v", tc.width, tc.sidebar, tc.zoom, tc.plain), func(t *testing.T) {
 			a := playerBarLayoutApp()
 			a.settings.SidebarWidth, a.settings.UIZoom = tc.sidebar, tc.zoom
-			a.settings.LiquidGlass = !tc.plain
 			// Use a title and credits that cannot fit without truncation.
 			tr := *a.pl.Current()
 			tr.Name = strings.Repeat("那些你很冒险的梦 ", 5)

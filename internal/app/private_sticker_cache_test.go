@@ -44,7 +44,6 @@ func TestPrivateStickerPickerCachesThumbnails(t *testing.T) {
 	a, _ := privateTestApp(t)
 	// The visible small-emoji tab already has an icon in this fixture.
 	a.art.add(privateSmallEmojiURLs[privateSmallEmojiMarkers[0]], &artwork{bmp: ui.NewBitmap(frames[0]), used: time.Now()})
-	a.settings.GlobalGlass, a.settings.GlassPanels = true, true
 	a.openPrivateMessages(&a.dm.contacts[0].User)
 	replies := make(chan func(), 3*stickers)
 	a.art.post = func(fn func()) { replies <- fn }

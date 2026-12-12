@@ -20,13 +20,6 @@ import (
 // songChoruses asks NetEase where songs' choruses are; tests replace it.
 var songChoruses = netease.Choruses
 
-// chorusFade is how long the choruses take to come in on the bars, as they
-// are known or the song starts; chorusLiteFade in Lite.
-const (
-	chorusFade     = 450 * time.Millisecond
-	chorusLiteFade = 200 * time.Millisecond
-)
-
 // chorusState is what the app knows of the songs' choruses: where NetEase
 // marks each, the songs asked of, once each, and those of the song playing
 // as its lyrics give them, with when they came in.
@@ -107,21 +100,6 @@ func (a *app) choruses(now time.Time) ([]netease.Chorus, time.Time) {
 		}
 	}
 	return st.shown, st.since
-}
-
-// chorusAlpha is how far in the choruses are, since they came in.
-func (a *app) chorusAlpha(since, now time.Time) float32 {
-	fade := chorusFade
-	switch a.motion {
-	case motionOff:
-		return 1
-	case motionLite:
-		fade = chorusLiteFade
-	}
-	if since.IsZero() {
-		return 1
-	}
-	return easeOutCubic(clamp01(float32(now.Sub(since)) / float32(fade)))
 }
 
 // chorusLine is a line of the lyrics as its words are, for telling the

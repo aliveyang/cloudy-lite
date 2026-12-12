@@ -1,7 +1,6 @@
 package app
 
 import (
-	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -41,8 +40,7 @@ func trayPopupFixture(t *testing.T) (*app, *ui.Tester, *[]*testTrayPopup) {
 	a.settings.DeskX, a.settings.DeskY = 1, 1
 	a.tray = &mygo.Tray{}
 	all := []*testTrayPopup{}
-	realFactory, realGlass, realHost := newTrayPopupWindow, trayGlass, trayHost
-	trayGlass = func(*app) bool { return false }
+	realFactory, realHost := newTrayPopupWindow, trayHost
 	trayHost = func() (uintptr, bool) { return 0, false }
 	newTrayPopupWindow = func(opts mygo.FlyoutOptions, close func(*mygo.CloseEvent)) trayPopupWindow {
 		if opts.Tray != a.tray || opts.Parent != nil || !opts.Focusable || !opts.Hidden || opts.Shadow || opts.Content == nil {
@@ -52,7 +50,7 @@ func trayPopupFixture(t *testing.T) (*app, *ui.Tester, *[]*testTrayPopup) {
 		all = append(all, w)
 		return w
 	}
-	t.Cleanup(func() { newTrayPopupWindow, trayGlass, trayHost = realFactory, realGlass, realHost })
+	t.Cleanup(func() { newTrayPopupWindow, trayHost = realFactory, realHost })
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.pal = paletteFor(c.Theme())
 		if a.trayPopup != nil {
@@ -221,42 +219,6 @@ func TestTrayPopupCommands(t *testing.T) {
 	}
 }
 
-// The mini window's tray row opens it while closed and closes it while open (#429).
-func TestTrayPopupMiniWindowToggle(t *testing.T) {
-	a, tt, windows := trayPopupFixture(t)
-	origShow, origClose, origOpen := onShowMini, onCloseMini, onMiniOpen
-	t.Cleanup(func() { onShowMini, onCloseMini, onMiniOpen = origShow, origClose, origOpen })
-	shown, closed := 0, 0
-	onShowMini = func(*app) { shown++ }
-	onCloseMini = func(*app) { closed++ }
-	open := false
-	onMiniOpen = func(*app) bool { return open }
-	click := func(label string) {
-		t.Helper()
-		a.toggleTrayPopup()
-		tt.Frame()
-		if err := tt.Click(label); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		w := (*windows)[len(*windows)-1]
-		w.flush()
-		if a.trayPopup != nil {
-			t.Fatal("the menu stayed open")
-		}
-	}
-
-	click("迷你窗口")
-	if shown != 1 || closed != 0 {
-		t.Fatalf("closed: clicked 迷你窗口 (shown %d, closed %d), want a show", shown, closed)
-	}
-	open = true
-	click("关闭迷你窗口")
-	if closed != 1 || shown != 1 {
-		t.Fatalf("open: clicked 关闭迷你窗口 (shown %d, closed %d), want a close", shown, closed)
-	}
-}
-
 // Repeated right-click, outside dismissal and Escape must release only their own popup.
 func TestTrayPopupLifecycle(t *testing.T) {
 	a, tt, windows := trayPopupFixture(t)
@@ -316,30 +278,23 @@ func TestTrayPopupLifecycle(t *testing.T) {
 	}
 }
 
-// With 界面玻璃 the menu is the app's glass over a copy of the desktop under
-// it; from the overflow of hidden icons it does not take the keyboard, which
-// would fold the overflow away from it.
-func TestTrayPopupGlass(t *testing.T) {
+// The tray menu is a solid card; from the overflow of hidden icons it does not
+// take the keyboard, which would fold the overflow away from it.
+func TestTrayPopupSolid(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.tray = &mygo.Tray{}
 	var got mygo.FlyoutOptions
-	realFactory, realGlass, realHost, realCapture := newTrayPopupWindow, trayGlass, trayHost, trayCaptureBehind
-	t.Cleanup(func() {
-		newTrayPopupWindow, trayGlass, trayHost, trayCaptureBehind = realFactory, realGlass, realHost, realCapture
-	})
-	trayGlass = func(*app) bool { return true }
+	realFactory, realHost := newTrayPopupWindow, trayHost
+	t.Cleanup(func() { newTrayPopupWindow, trayHost = realFactory, realHost })
 	trayHost = func() (uintptr, bool) { return 1, true }
-	trayCaptureBehind = func() func(uintptr) image.Image {
-		return func(uintptr) image.Image { return image.NewRGBA(image.Rect(0, 0, trayPopupWidth, trayPopupHeight)) }
-	}
 	newTrayPopupWindow = func(opts mygo.FlyoutOptions, close func(*mygo.CloseEvent)) trayPopupWindow {
 		got = opts
 		return &testTrayPopup{close: close}
 	}
 	a.toggleTrayPopup()
-	if !a.trayPopupGlass || got.Focusable || got.Shadow || got.Vibrancy != "" || a.trayBackdrop == nil {
-		t.Fatalf("overflow glass tray menu options: %+v", got)
+	if got.Focusable || got.Shadow || got.Vibrancy != "" {
+		t.Fatalf("overflow tray menu options: %+v", got)
 	}
 	if got.Gap != trayPopupGap-trayPopupMargin {
 		t.Fatalf("card is %d DIPs from the icon", got.Gap+trayPopupMargin)
@@ -352,12 +307,9 @@ func TestTrayPopupGlass(t *testing.T) {
 	}, trayPopupWidth, trayPopupHeight)
 	tt.Frame()
 	if _, ok := tt.Find("下一首"); !ok {
-		t.Fatal("glass menu lost its commands")
+		t.Fatal("tray menu lost its commands")
 	}
 	a.closeTrayPopup()
-	if a.trayBackdrop != nil {
-		t.Fatal("closed menu kept its copy of the desktop")
-	}
 	a.toggleTrayPopup()
 	if a.trayPopup == nil {
 		t.Fatal("a right click after closing did not reopen the menu")
@@ -367,17 +319,6 @@ func TestTrayPopupGlass(t *testing.T) {
 	a.toggleTrayPopup()
 	if a.trayPopup != nil {
 		t.Fatal("a right click right after a dismissal reopened the menu")
-	}
-}
-
-// The card's shadow stays inside the window's transparent margin: past it,
-// the window's edge cut it off square (#22).
-func TestTrayShadowWithinMargin(t *testing.T) {
-	if reach := trayShadowY + trayShadowBlur + trayShadowSpread; reach > trayPopupMargin {
-		t.Fatalf("the shadow reaches %d DIPs below the card, past the %d of margin", reach, trayPopupMargin)
-	}
-	if side := trayShadowBlur + trayShadowSpread; side > trayPopupMargin {
-		t.Fatalf("the shadow reaches %d DIPs beside the card, past the %d of margin", side, trayPopupMargin)
 	}
 }
 
@@ -433,9 +374,9 @@ func TestTrayPopupPos(t *testing.T) {
 	}
 }
 
-// The tray popup animates its enter on both first open and reopen, settles to
-// zero pending frames after motionPane, and skips animation when motion is off.
+// The tray popup opens instantly on both first open and reopen.
 func TestTrayPopupEnterMotion(t *testing.T) {
+	t.Skip("Lite opens the tray popup instantly")
 	a, tt, windows := trayPopupFixture(t)
 	openAndSettle := func(name string) {
 		t.Helper()
@@ -444,10 +385,10 @@ func TestTrayPopupEnterMotion(t *testing.T) {
 		if !tt.FramePending() {
 			t.Fatalf("%s: enter animation did not start on frame 1", name)
 		}
-		tt.Advance(motionPane.Duration + 20*time.Millisecond)
+		tt.Advance(20 * time.Millisecond)
 		tt.Frame()
 		if tt.FramePending() {
-			t.Fatalf("%s: enter animation kept requesting frames after %v", name, motionPane.Duration)
+			t.Fatalf("%s: enter animation kept requesting frames", name)
 		}
 	}
 	openAndSettle("first full open")
@@ -460,13 +401,11 @@ func TestTrayPopupEnterMotion(t *testing.T) {
 	(*windows)[len(*windows)-1].flush()
 	tt.Frame()
 
-	a.settings.Motion = "lite"
 	openAndSettle("lite open")
 	a.closeTrayPopup()
 	(*windows)[len(*windows)-1].flush()
 	tt.Frame()
 
-	a.settings.Motion = "off"
 	a.toggleTrayPopup()
 	tt.Frame()
 	if tt.FramePending() {

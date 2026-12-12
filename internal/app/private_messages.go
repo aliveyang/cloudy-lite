@@ -46,7 +46,6 @@ type privateChat struct {
 	gapUntil                       int64 // Unfetched history boundary between cached messages and newer arrivals.
 	unreadEstimated                bool  // Local unread count includes unconfirmed History delta beyond serverUnreadAt.
 	hasNewTail                     bool  // Observed loaded incoming message at/after tail while not reading at end.
-	arriving                       map[privateMessageIdentity]*privateBubbleEntrance
 	read                           privateReadState
 }
 
@@ -61,7 +60,6 @@ type privateMessagesState struct {
 	chats                       map[int64]*privateChat
 	media                       *privateMediaCache
 	play                        *privatePlayRequest
-	contactsIn, messagesIn      privateRowEntrance
 	listScroll                  ui.ScrollState
 	searchBox, composer         ui.Handle
 	stickers                    privateStickerPicker
@@ -102,9 +100,7 @@ func (a *app) closePrivateMessages() {
 		d.cancel = nil
 	}
 	d.loading = false
-	d.contactsIn, d.messagesIn = privateRowEntrance{}, privateRowEntrance{}
 	for _, chat := range d.chats {
-		clear(chat.arriving)
 		chat.read.busy = false // The panel context cancels any in-flight read.
 		chat.refreshSent = chat.refreshSent || chat.refreshingSent
 		chat.refreshingSent = false
@@ -132,10 +128,6 @@ func (a *app) openPrivateMessages(user *netease.MessageUser) {
 		d.epoch++
 		d.ctx, d.cancel = context.WithCancel(context.Background())
 		d.loaded = false
-		if !d.presentation.contents {
-			d.contactsIn = privateRowEntrance{pending: true}
-		}
-		d.messagesIn = privateRowEntrance{pending: true}
 	}
 	if a.profile != nil {
 		if d.client == nil {
@@ -172,9 +164,6 @@ func (a *app) selectPrivateChat(user netease.MessageUser) {
 	chat := a.privateChatFor(user)
 	if changed {
 		d.stickers.open = false
-		if previous := d.chats[prevID]; previous != nil {
-			clear(previous.arriving)
-		}
 		if in := d.inbox; in != nil && prevID != 0 {
 			if in.pending != nil && in.pending.id == prevID {
 				in.pending = nil
@@ -182,7 +171,6 @@ func (a *app) selectPrivateChat(user netease.MessageUser) {
 			a.yieldPrivateInbox(prevID)
 		}
 		chat.bottom = true
-		d.messagesIn = privateRowEntrance{pending: true}
 	}
 	d.selected = user.UserID
 	if (changed || !chat.loaded || chat.refreshSent) && !chat.loading {
@@ -398,16 +386,12 @@ func (a *app) applyPrivateHistory(id, before int64, page netease.PrivateHistoryP
 	newUnread := 0
 	newTailIncoming := false
 	live := incremental && before == 0 && !initial && a.dm.open && a.dm.selected == id
-	var arrivals []privateMessageIdentity
 	for _, msg := range page.Items {
 		key := privateMessageID(msg)
 		if known[key] {
 			continue
 		}
 		known[key] = true
-		if live {
-			arrivals = append(arrivals, key)
-		}
 		isPeerIncoming := msg.From.UserID > 0 && msg.From.UserID != selfID
 		if before == 0 && isPeerIncoming {
 			atOrAfterTail := oldCount == 0 || msg.Time >= oldTail.Time
@@ -457,20 +441,6 @@ func (a *app) applyPrivateHistory(id, before int64, page netease.PrivateHistoryP
 	if changed {
 		chat.historyRows = nil
 	}
-	if len(arrivals) > 0 {
-		var aliases map[privateMessageIdentity]*privateOutgoing
-		if len(chat.outgoing) > 0 {
-			aliases = chat.outgoingAliases()
-		}
-		for _, key := range arrivals {
-			if aliases[key] == nil {
-				if chat.arriving == nil {
-					chat.arriving = make(map[privateMessageIdentity]*privateBubbleEntrance)
-				}
-				chat.arriving[key] = &privateBubbleEntrance{}
-			}
-		}
-	}
 	if newTailIncoming && !chat.hasNewTail {
 		chat.hasNewTail = true
 		changed = true
@@ -501,7 +471,6 @@ func (chat *privateChat) mergePrivateMessages(page netease.PrivateHistoryPage, a
 				result = append(result, msg)
 			} else {
 				tailRemoved = i == len(old)-1
-				delete(chat.arriving, key)
 			}
 		}
 		removed = len(result) != len(old)
@@ -567,12 +536,8 @@ func (a *app) sendPrivateMessage(at time.Time) {
 		return
 	}
 	chat.sending = true
-	d.messagesIn = privateRowEntrance{}
 	account, epoch, id, text, client, ctx := a.accountGen, d.epoch, d.selected, chat.draft, d.client, d.ctx
 	out := chat.addOutgoing(text, at, a.profile.UserID)
-	if !chat.bottom && !chat.history.AtEnd() {
-		out.entrance.done = true
-	}
 	chat.activeOutgoing = out
 	chat.draft = ""
 	go func() {

@@ -20,21 +20,20 @@ func deskTestApp(text string) *app {
 	return a
 }
 
-// A line too long for the desktop lyrics slides as it is sung, at its own
-// size: it was cut to its start and an ellipsis, then went on two lines,
-// then was made smaller first (1.3.9).
+// Lite lays a long desktop line statically at its own size: no sliding
+// shader, no follow-up frames.
 func TestDeskLongLineFits(t *testing.T) {
 	long := strings.Repeat("我曾经跨过山和大海也穿过人山人海", 2)
 	longer := strings.Repeat("我曾经跨过山和大海也穿过人山人海", 4)
 	for _, text := range []string{long, longer} {
 		a := deskTestApp(text)
 		main, _ := a.deskLines()
-		if main.size != 32 || !main.scroll {
+		if main.size != 32 || main.scroll {
 			t.Errorf("%d runes: at %v, sliding %v", len([]rune(text)), main.size, main.scroll)
 		}
 		// Standing too.
 		a.settings.DeskVertical = true
-		if main, _ := a.deskLines(); main.size != 32 || !main.scroll {
+		if main, _ := a.deskLines(); main.size != 32 || main.scroll {
 			t.Errorf("%d runes standing: at %v, sliding %v", len([]rune(text)), main.size, main.scroll)
 		}
 	}
@@ -69,9 +68,8 @@ func TestDeskTranslationReadsInAnyAccent(t *testing.T) {
 	}
 }
 
-// The desktop lyrics ask to be drawn again when what they show changes, not
-// every 40ms: between words, as the next one starts; a line at once, as the
-// next line comes.
+// The desktop lyrics ask to be drawn again only as the next line comes, not
+// between words.
 func TestDeskDrawsWhenLyricsChange(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
@@ -79,18 +77,13 @@ func TestDeskDrawsWhenLyricsChange(t *testing.T) {
 		{Text: "ab", Words: []lyrics.Word{{Text: "a", Start: 0, End: time.Second}, {Text: "b", Start: 3 * time.Second, End: 4 * time.Second}}},
 		{At: 10 * time.Second, Text: "c"},
 	}
-	if got := a.deskNextChange(lines, 500*time.Millisecond); got > 50*time.Millisecond {
-		t.Errorf("while a word lights: %v", got)
-	}
-	if got := a.deskNextChange(lines, 2*time.Second); got < 900*time.Millisecond || got > 1100*time.Millisecond {
-		t.Errorf("a second before the next word: %v", got)
+	for _, pos := range []time.Duration{500 * time.Millisecond, 2 * time.Second} {
+		if got := a.deskNextChange(lines, pos); got < 900*time.Millisecond || got > 1100*time.Millisecond {
+			t.Errorf("between words at %v: %v", pos, got)
+		}
 	}
 	if got := a.deskNextChange(lines, 9500*time.Millisecond); got < 500*time.Millisecond || got > 600*time.Millisecond {
 		t.Errorf("half a second before the next line: %v", got)
-	}
-	a.settings.DeskWords = false
-	if got := a.deskNextChange(lines, 500*time.Millisecond); got < time.Second-time.Millisecond {
-		t.Errorf("lit whole, while a word sings: %v", got)
 	}
 }
 

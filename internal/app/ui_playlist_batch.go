@@ -21,9 +21,6 @@ var batchLikePause = 100 * time.Millisecond
 func (a *app) playlistDetailsMenu(pl *netease.Playlist) [][]menuAction {
 	mine := a.editable(pl.ID)
 	var songs []menuAction
-	if (mine != nil || a.profile != nil && a.isLikedPlaylist(pl.ID) && a.orderedHere(pl.ID)) && len(pl.Tracks) > 1 {
-		songs = append(songs, menuAction{label: "调整顺序", icon: iconReorder, do: func() { a.startOrder(pl) }})
-	}
 	songs = append(songs, menuAction{label: "批量操作", icon: iconCheck, do: func() { a.startBatch(pl) }})
 	if mine != nil {
 		return append([][]menuAction{songs}, a.playlistMenu(mine)...)
@@ -438,10 +435,6 @@ func (a *app) batchBar(c *ui.Context, foreground float32) {
 	if pl == nil {
 		return
 	}
-	if a.batch.order {
-		a.orderBar(c, pl, foreground)
-		return
-	}
 	a.songsBar(c, pl.Tracks, pl.SpecialType == 5, foreground)
 }
 
@@ -545,7 +538,6 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool, foregr
 			for _, tr := range a.chosenOf(tracks) {
 				ids = append(ids, tr.ID)
 			}
-			a.growFrom("playlist-delete", remove, 999)
 			a.deleting = deleteDialog{open: true, id: pid, songs: ids, gen: a.accountGen}
 		}
 		if pillButton(c.Key("batch-cancel"), nil, "取消", pal.hover.Over(pal.bg), pal.text).Clicked() {
@@ -558,17 +550,10 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool, foregr
 // glass, its corners as round: the batch actions' while songs are chosen.
 func (a *app) floatBar(c *ui.Context) ui.Element {
 	const h = 52
-	bar := ui.Row(c).Absolute().Left(glassBarSide).Right(glassBarSide).Bottom(playerBarHeight + 10).
+	bar := ui.Row(c).Absolute().Left(0).Right(0).Bottom(playerBarHeight + 10).
 		Height(h).Gap(8).AlignItems(ui.Center)
-	if !a.settings.playerGlass() {
-		a.pane(bar, h/2, false)
-		return bar.PaddingX(14)
-	}
-	// The player bar's own glass, shadow and insets: its edges, its first
-	// and its last control line up with the bar's under it.
-	p := a.pal
-	return bar.Padding(0, 20, 0, glassBarInset+6).Radius(h/2).Shadow(0, 6, 24, -6, ui.RGBA(0, 0, 0, 0.3)).
-		Material(a.barMaterial(p.dark))
+	a.pane(bar, h/2, false)
+	return bar.PaddingX(20)
 }
 
 // downloadBatchBar is the row over the player bar while downloaded songs

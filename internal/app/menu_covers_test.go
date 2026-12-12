@@ -66,7 +66,6 @@ func TestMenuCoverFrames(t *testing.T) {
 			a.art = newArtCache(func(f func()) { posts <- f })
 			a.mine = mine
 			a.mineCollapsed = true
-			a.settings.GlassPanels = glass
 			tt := ui.NewTester(a.view, 1200, 800)
 			tt.SetDark(dark)
 			tt.Frame()

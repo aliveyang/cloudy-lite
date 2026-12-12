@@ -311,9 +311,6 @@ func (a *app) foldGrid(c *ui.Context, kind string, open bool, n, perRow int, gap
 		return
 	}
 	rest := ui.Column(c.Key(kind+"-rest")).Margin(gapY, 0, 0, 0)
-	if a.motion > motionOff {
-		rest.Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}})
-	}
 	rest.Children(func() {
 		grid(c).Children(func() {
 			for i := first; i < n; i++ {

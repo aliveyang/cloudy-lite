@@ -154,23 +154,6 @@ func TestDeskToolsOnEverySide(t *testing.T) {
 	}
 }
 
-// A long standing line slides by whole pixels at any scale: its characters
-// each stand on their own, and slid by a fraction of a pixel they came to the
-// next pixel each at a moment of its own, jittering against one another.
-func TestDeskSlideOnWholePixels(t *testing.T) {
-	for _, scale := range []float32{1, 1.25, 1.5, 1.75, 2} {
-		for off := float32(0); off < 40; off += 0.137 {
-			px := deskSnap(off, scale) * scale
-			if d := px - float32(int(px+0.5)); d > 0.001 || d < -0.001 {
-				t.Fatalf("slid %.3f at %vx: %.4f pixels", off, scale, px)
-			}
-			if d := deskSnap(off, scale) - off; d > 0.5/scale+0.001 || d < -0.5/scale-0.001 {
-				t.Fatalf("slid %.3f at %vx went %.3f", off, scale, deskSnap(off, scale))
-			}
-		}
-	}
-}
-
 // The tools' buttons take their clicks: the lyrics, dragged by the pointer,
 // take the presses of all inside them, and took the tools' too, which then
 // did nothing (test.16).
@@ -179,7 +162,6 @@ func TestDeskToolsTakeTheirClicks(t *testing.T) {
 		a := newTestApp()
 		a.settings = defaultSettings()
 		a.settings.DeskLyrics, a.settings.DeskVertical = true, vertical
-		a.motion = motionOff
 		a.desk.vertical = vertical
 		a.desk.place = deskPlace{side: deskSides(vertical)[1]}
 		a.pl.Cue([]netease.Track{{ID: 1, Name: "歌", Duration: 200000}})

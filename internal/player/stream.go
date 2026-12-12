@@ -16,13 +16,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/audio"
 	gomp3 "github.com/hajimehoshi/go-mp3"
 
-	"netease-music-mygo/internal/beat"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -1456,25 +1454,7 @@ type spectrum struct {
 	accAt  int64     // its first frame
 	edges  [Bands + 1]int
 	fft    []complex128
-	// The analysis (analysis.go): each channel's samples of the chunk
-	// being filled, while it is measured, and its ring, made the first
-	// time it is.
-	accL, accR []float32
-	an         atomic.Pointer[analyzer]
-	// The tempo (bpm.go): what the beat follower hears, from which frame
-	// and up to which, and the vote that holds it. beatMu guards them; the
-	// pane reads the tempo shown and the beats, which keep their own lock,
-	// without it.
-	beatMu             sync.Mutex
-	live               *beat.Live
-	liveFrom, liveNext int64
-	vote               tempoVote
-	bpmVal, bpmConf    atomic.Uint64
-	beats              beatRing
 }
-
-// analyzer returns the analysis's ring, or nil if none was measured.
-func (s *spectrum) analyzer() *analyzer { return s.an.Load() }
 
 func newSpectrum(rate int, _ int64) *spectrum {
 	s := &spectrum{rate: rate, accAt: -1}
@@ -1504,11 +1484,8 @@ func (s *spectrum) feed(at int64, stereo []float32) {
 		return
 	}
 	if s.accAt < 0 || at != s.accAt+int64(len(s.acc)) {
-		// The start, or a seek: begin a chunk at a chunk's boundary, and
-		// what the tempo was heard from is of another place.
-		s.forget()
+		// The start, or a seek: begin a chunk at a chunk's boundary.
 		s.acc = s.acc[:0]
-		s.accL, s.accR = s.accL[:0], s.accR[:0]
 		skip := (fftSize - at%fftSize) % fftSize
 		if int(skip)*2 >= len(stereo) {
 			s.accAt = -1
@@ -1518,30 +1495,13 @@ func (s *spectrum) feed(at int64, stereo []float32) {
 		at += skip
 		s.accAt = at
 	}
-	on := analyzing.Load()
-	if on && s.an.Load() == nil {
-		s.an.Store(newAnalyzer(s.rate))
-	}
-	if on {
-		// The tempo follows the sound as it is decoded.
-		s.follow(stereo, at)
-	}
 	for i := 0; i+1 < len(stereo); i += 2 {
 		s.acc = append(s.acc, (stereo[i]+stereo[i+1])/2)
-		if on {
-			s.accL = append(s.accL, stereo[i])
-			s.accR = append(s.accR, stereo[i+1])
-		}
 		if len(s.acc) == fftSize {
 			chunk := s.accAt / fftSize
 			s.analyze(chunk)
-			// Begun part way into the chunk, it waits for the next.
-			if on && len(s.accL) == fftSize {
-				s.an.Load().analyze(chunk, s.accL, s.accR, &s.window)
-			}
 			s.accAt += fftSize
 			s.acc = s.acc[:0]
-			s.accL, s.accR = s.accL[:0], s.accR[:0]
 		}
 	}
 }

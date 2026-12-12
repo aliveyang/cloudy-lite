@@ -24,7 +24,7 @@ func TestFeedbackIssueURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.Host != "github.com" || u.Path != "/nya-owo/cloudy/issues/new" {
+	if u.Host != "github.com" || u.Path != "/aliveyang/cloudy-lite/issues/new" {
 		t.Errorf("link %q", link)
 	}
 	if got := u.Query().Get("title"); got != "桌面歌词偶尔会闪" {
@@ -247,7 +247,7 @@ func TestSupportPage(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 820)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
-	if !tt.HasText("支持 Cloudy") || !tt.HasText("去支持") {
+	if !tt.HasText("支持 Cloudy Lite") || !tt.HasText("去支持") {
 		t.Fatal("关于 has no support card")
 	}
 	if err := tt.Click("去支持"); err != nil {
@@ -311,22 +311,5 @@ func TestSupportWallKeepsEmbedded(t *testing.T) {
 	time.Sleep(20 * time.Millisecond) // the fetch fails; without a window its post is dropped anyway
 	if d.Updates != embeddedSupport().Updates {
 		t.Errorf("%+v", *d)
-	}
-}
-
-// 更新内容 offers the page, once, at its foot.
-func TestWhatsNewOffersSupport(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	a.whatsNew = whatsNewState{open: true, version: "1.3.7", notes: "- 新增丝绸背景"}
-	tt := ui.NewTester(a.view, 1180, 820)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	tt.Frame()
-	if err := tt.Click("支持一下 nya"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.whatsNew.open || !a.support.page || !a.settingsView.open || a.settingsView.tab != settingsAbout {
-		t.Error("the line does not open the support page")
 	}
 }

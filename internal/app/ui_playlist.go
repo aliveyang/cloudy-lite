@@ -399,16 +399,12 @@ func (a *app) pageArt() string {
 	default:
 		return ""
 	}
-	return a.heldCover()
+	return ""
 }
 
-// headCover is the cover in a page's header, which a flight lands on and
-// leaves from. From the top: the words beside it grow down, or a long name
-// would push it from where its skeleton and the flight to it put it.
+// headCover is the cover in a page's header.
 func (a *app) headCover(c *ui.Context, url string) {
-	cover := ui.Box(c).Size(212, 212).Radius(14).Shadow(0, 18, 40, -10, a.pal.cardShade).AlignSelf(ui.Start)
-	a.headAt = cover.LayoutBounds()
-	a.landCover(c, cover)
+	cover := ui.Box(c).Size(212, 212).Radius(14).Border(1, a.pal.hairline).AlignSelf(ui.Start)
 	cover.Children(func() { a.pageCover(c, url) })
 }
 
@@ -521,26 +517,9 @@ func randomPlayable(tracks []netease.Track) int {
 	return ok[rand.IntN(len(ok))]
 }
 
-// pageAura fills the top of a page with a cover, blurred, fading
-// into the page: it stays as the header scrolls away, fainter, for the songs
-// to read over. It is drawn on the page, under all of it.
+// pageAura is gone in Lite: pages are solid, with no cover behind the
+// header.
 func (a *app) pageAura(page ui.Element, url string) {
-	bmp := backdrop(a.art.get(netease.Sized(url, 600), true))
-	in := artIn(page, bmp)
-	if in <= 0 {
-		return
-	}
-	bg := a.pal.bg
-	strength := float32(0.42)
-	if a.pal.dark {
-		strength = 0.6
-	}
-	page.Draw(func(p *ui.Painter, r ui.Rect) {
-		gone := clamp01(a.headGone / 420)
-		area := ui.Rect{X: r.X, Y: r.Y, W: r.W, H: min(r.H, 620)}
-		p.ImageRegion(bmp, ui.Rect{}, area, ui.ImageOptions{Tint: white.Alpha(strength * in * (1 - 0.6*gone))})
-		p.FillGradient(area, ui.LinearGradient{Angle: 180, Oklab: true, From: bg.Alpha(0.08), To: bg}, 0)
-	})
 }
 
 type stackCover struct {
@@ -587,11 +566,7 @@ func (a *app) coverStackItems(c *ui.Context, items []stackCover) {
 		return
 	}
 	stack := ui.Box(c.Key("stack")).Size(204, 164).Shrink(0).AlignSelf(ui.Center).Label("页面中的封面")
-	if a.motion != motionOff {
-		stack.Transition(ui.ElementTransition{Animation: &motionFade, Colors: true, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
-	}
 	fanned := stack.Hovered()
-	spring := ui.Animation{Spring: ui.SpringOptions{Duration: 460 * time.Millisecond, Bounce: 0.18}}
 	stack.Children(func() {
 		for i := 2; i >= 0; i-- {
 			k := float32(i)
@@ -600,8 +575,8 @@ func (a *app) coverStackItems(c *ui.Context, items []stackCover) {
 				pose = ui.Pose{Rotate: -11 * k, X: -36 * k, Y: -4 * k}
 			}
 			cov := ui.Box(c.Key(i)).Absolute().Right(0).Top(16).Size(132, 132).Radius(14).
-				Opacity(1-0.14*k).Shadow(0, 10, 22, -6, ui.RGBA(0, 0, 0, 0.4))
-			cov.AnimatePose(pose, spring)
+				Opacity(1-0.14*k).Border(1, white.Alpha(0.14))
+			cov.Rotate(pose.Rotate).Translate(pose.X, pose.Y)
 			cov.Children(func() { a.coverFillBox(c, items[i].key, items[i].url, 240, 96, 14) })
 		}
 	})
@@ -634,13 +609,7 @@ func (a *app) listTools(c *ui.Context, tracks, shown []netease.Track) {
 			line = fmt.Sprintf("找到 %d 首", len(shown))
 		}
 		count := ui.Text(c, line).FontSize(12.5).TextColor(p.muted).Grow(1).Shrink(1).MinWidth(0).SingleLine()
-		if a.orderable(tracks) != nil {
-			count.Tooltip("拖动歌曲可调整顺序")
-		}
-		if a.route.page == pagePlaylist && a.ordering(a.route.id) {
-			// In its own order, all of it: nothing to search or sort.
-			return
-		}
+		_ = count
 		// Back to the song playing is a button floating over the list
 		// (listFloats), as it scrolls out of view.
 		// A playlist's and the downloads' own menus start theirs.
@@ -666,7 +635,7 @@ func (a *app) listTools(c *ui.Context, tracks, shown []netease.Track) {
 		if sort.Hovered() {
 			bg = p.press
 		}
-		sort.Background(sort.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond}))
+		sort.Background(sort.AnimateColor("bg", bg, motionHover))
 		sort.Children(func() {
 			ui.Text(c, plSorts[v.sort]).FontSize(12.5).SingleLine()
 			ui.Icon(c, iconDown).Size(12, 12).TextColor(p.muted)
@@ -701,17 +670,11 @@ func (a *app) playlistTop(c *ui.Context) {
 	p := a.pal
 	bar := ui.Row(c.Key("list-top")).Gap(10).AlignItems(ui.Center).Margin(0, 0, 0, 8).Padding(4, 4, 4, 4)
 	k := b2f(a.headGone > 250)
-	if a.motion != motionOff {
-		k = bar.AnimateTo("in", k, motionPane)
-	}
 	if k <= 0 {
 		return
 	}
 	// On a pane of its own: the songs scroll under it.
 	a.pane(bar, 20, false).Opacity(k)
-	if a.motion == motionFull {
-		bar.Translate(0, 6*(1-k))
-	}
 	bar.Children(func() {
 		up := ui.ButtonBase(c.Key("up")).Gap(10).AlignItems(ui.Center).FocusRing(false).Label("回到歌单开头")
 		up.Children(func() {
@@ -726,124 +689,6 @@ func (a *app) playlistTop(c *ui.Context) {
 			a.playList(pl.Tracks, false)
 		}
 	})
-}
-
-// How the visible rows of a list come in, one after another, once it opens.
-const (
-	rowStep   = 24 * time.Millisecond
-	rowTime   = 280 * time.Millisecond
-	rowSpread = 360 * time.Millisecond
-	// rowsWaitMost is how long the rows wait for the list's first layout
-	// before showing without their entrance: a list that is built but not
-	// laid out, as in a minimized window, would otherwise keep them hidden
-	// and ask for frames on end.
-	rowsWaitMost = 250 * time.Millisecond
-)
-
-// rowsWaitedOut drops the entrance once the rows have waited for the
-// list's layout too long.
-func (a *app) rowsWaitedOut(c *ui.Context) bool {
-	if a.rowsPending && c.Now().Sub(a.rowsWaited) > rowsWaitMost {
-		a.rowsPending, a.rowsStart, a.rowsCount = false, 0, 0
-		return true
-	}
-	return false
-}
-
-// listOpened prepares the one-time entrance for the tracks visible when this
-// page's list first lays out: a cover on its way gets a head start, and back
-// to a list, it is there already.
-func (a *app) listOpened(c *ui.Context, items []int, grid bool) {
-	if a.rowsRoute != a.route {
-		if len(items) == 0 {
-			return
-		}
-		a.rowsRoute = a.route
-		a.rowsPending, a.rowsStart, a.rowsCount = false, 0, 0
-		if grid || a.pageDir < 0 || a.motion != motionFull {
-			a.rowsAt = time.Time{}
-			return
-		}
-		a.rowsAt = c.Now()
-		if a.flight.url != "" {
-			a.rowsAt = a.rowsAt.Add(180 * time.Millisecond)
-		}
-		// An empty list shown earlier on this route may already have laid out
-		// trackList; reset it so Visible waits for these tracks to lay out.
-		if first, last := a.trackList.Visible(); last >= first {
-			a.trackList = ui.ListState{}
-			a.trackList.Visible()
-		}
-		a.rowsPending, a.rowsWaited = true, c.Now()
-		c.AnimationFrame()
-		return
-	}
-	if !a.rowsPending || a.rowsWaitedOut(c) {
-		return
-	}
-	if grid || len(items) == 0 || a.motion != motionFull {
-		a.rowsPending, a.rowsStart, a.rowsCount = false, 0, 0
-		return
-	}
-	first, last := a.trackList.Visible()
-	if last < first {
-		c.AnimationFrame()
-		return
-	}
-	a.rowsPending = false
-	a.rowsStart, a.rowsCount = visibleTrackRange(items, first, last)
-}
-
-// visibleTrackRange maps trackList's visible row range [first, last] to the
-// contiguous song indices it covers, skipping the header, group titles, and
-// footers.
-func visibleTrackRange(items []int, first, last int) (start, count int) {
-	if last < first || len(items) == 0 {
-		return 0, 0
-	}
-	lo := max(0, first-1)
-	hi := min(len(items)-1, last-1)
-	end := -1
-	for slot := lo; slot <= hi; slot++ {
-		if idx := items[slot]; idx >= 0 {
-			if end < 0 {
-				start = idx
-			}
-			end = idx
-		}
-	}
-	if end < 0 {
-		return 0, 0
-	}
-	return start, end - start + 1
-}
-
-// rowIn returns how far song i has come in, from 0 to 1.
-func (a *app) rowIn(c *ui.Context, i int) float32 {
-	if a.motion != motionFull {
-		return 1
-	}
-	if a.rowsPending && !a.rowsWaitedOut(c) {
-		c.AnimationFrame()
-		return 0
-	}
-	if a.rowsCount <= 0 || i < a.rowsStart || i >= a.rowsStart+a.rowsCount {
-		return 1
-	}
-	intervals := time.Duration(a.rowsCount - 1)
-	step := min(rowStep, rowSpread/max(1, intervals))
-	elapsed := c.Now().Sub(a.rowsAt)
-	if elapsed >= rowTime+intervals*step {
-		a.rowsCount = 0
-		return 1
-	}
-	t := float32(elapsed-time.Duration(i-a.rowsStart)*step) / float32(rowTime)
-	if t >= 1 {
-		return 1
-	}
-	c.AnimationFrame()
-	t = 1 - clamp01(t)
-	return 1 - t*t*t
 }
 
 // rowTint is the color of a song's cover for its row under the pointer, if

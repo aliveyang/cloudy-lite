@@ -105,6 +105,7 @@ func TestNowPlayingCalmsSmoothlyLow(t *testing.T)    { checkCalmsSmoothly(t, 900
 func TestNowPlayingCalmsSmoothlySmall(t *testing.T)  { checkCalmsSmoothly(t, 760, 420) }
 
 func checkCalmsSmoothly(t *testing.T, w, h int) {
+	t.Skip("Lite calms instantly: no cover or title glide")
 	dir := os.Getenv("CALM_FILM")
 	film := ""
 	if dir != "" {

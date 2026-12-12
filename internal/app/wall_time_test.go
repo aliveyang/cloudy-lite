@@ -10,14 +10,13 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// The times under the wall and the stage go on each second by themselves,
-// with nothing else to build the view for (#203).
+// The times under the wall go on each second by themselves, with nothing
+// else to build the view for (#203).
 func TestFootTimesTick(t *testing.T) {
-	for name, pane := range map[string]int{"wall": paneWall, "stage": paneStage} {
+	for name, pane := range map[string]int{"wall": paneWall} {
 		t.Run(name, func(t *testing.T) {
 			a := newTestApp()
 			a.settings = defaultSettings()
-			a.settings.Motion = "off"
 			a.pl.Cue([]netease.Track{{ID: 7, Name: "宝船", Duration: 200000}})
 			a.pl.SetLyrics(nil)
 			out := audio.NewPlayer(&silence{})

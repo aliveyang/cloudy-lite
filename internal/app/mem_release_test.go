@@ -156,18 +156,12 @@ func TestReleaseWorth(t *testing.T) {
 	if a.mem.count != 1 {
 		t.Fatal("a page change's release ran within eventGap of the last")
 	}
-	// Now Playing moving holds it until it stops.
+	// Now Playing is instant in Lite, so a release is never held by it.
 	a.mem.last = time.Time{}
-	a.npK = 0.5
 	a.releaseSoon()
 	a.releaseDue()
-	if a.mem.count != 1 || !a.mem.pending {
-		t.Fatal("released while Now Playing moved")
-	}
-	a.npK = 0
-	a.releaseDue()
-	if a.mem.count != 2 {
-		t.Fatal("not released once Now Playing stopped")
+	if a.mem.count != 2 || a.mem.pending {
+		t.Fatal("a view release was held while Now Playing was open")
 	}
 }
 

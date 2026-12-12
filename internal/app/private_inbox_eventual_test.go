@@ -274,7 +274,6 @@ func TestPrivateInboxEventualHistory(t *testing.T) {
 func TestPrivateInboxSameMsTargetCoverage(t *testing.T) {
 	t.Run("older-unseen-and-self-do-not-unlock-read-before-snapshot-time", func(t *testing.T) {
 		a, fake := privateTestApp(t)
-		a.settings.Motion = "off"
 		user := a.dm.contacts[0].User
 		msgA := netease.PrivateMessage{ID: 10, Time: 300, From: user, Raw: `{"msg":"已知A"}`}
 		msgOld := netease.PrivateMessage{ID: 5, Time: 200, From: user, Raw: `{"msg":"未知旧消息O"}`}

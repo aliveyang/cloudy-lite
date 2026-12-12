@@ -168,7 +168,7 @@ func (a *app) weekSheet(c *ui.Context, back bool) {
 			_, days, _ := a.weekHeard(r)
 			weekBars(c, days, today)
 		case inner >= deckSmallMin:
-			a.weekMosaic(c, tracks, hovered, deckSmallCover)
+			a.weekMosaic(c, tracks, deckSmallCover)
 		}
 	})
 }
@@ -187,9 +187,8 @@ func (a *app) weekTop(c *ui.Context, r *weekReport, tracks []netease.Track, ours
 				label = "暂停 " + s.Track.Name
 			}
 			b := ui.ButtonBase(c.Key(playKey(&s.Track))).Column().Width(84).Gap(6).FocusRing(false).Label(label)
-			up := b.AnimateTo("up", b2f(b.Hovered()), ui.Snappy)
 			b.Children(func() {
-				ui.Box(c).Size(84, 84).Radius(14).Shadow(0, 8, 18, -6, ui.RGBA(0, 0, 0, 0.45)).Translate(0, -3*up).Children(func() {
+				ui.Box(c).Size(84, 84).Radius(14).Border(1, white.Alpha(0.12)).Children(func() {
 					a.coverFill(c, s.Track.Album.PicURL, 200, 14)
 					ui.Box(c).Absolute().Top(6).Left(6).Size(22, 22).Radius(999).Center().Background(ui.RGBA(0, 0, 0, 0.55)).Children(func() {
 						ui.Text(c, fmt.Sprint(i+1)).FontSize(11.5).FontWeight(800).TextColor(white)
@@ -245,13 +244,8 @@ func weekBars(c *ui.Context, days [7]int, today int) {
 
 // weekMosaic is the week's first four covers, two by two, where the page
 // is narrow.
-func (a *app) weekMosaic(c *ui.Context, tracks []netease.Track, hovered bool, size float32) {
-	box := ui.Box(c.Key("mosaic")).Size(size, size).Shrink(0).Radius(14).ClipY().Shadow(0, 10, 24, -6, ui.RGBA(0, 0, 0, 0.45)).Margin(0, 12, 0, 0)
-	pose := ui.Pose{}
-	if hovered {
-		pose = ui.Pose{Y: -3, Scale: 1.03}
-	}
-	box.AnimatePose(pose, ui.Snappy)
+func (a *app) weekMosaic(c *ui.Context, tracks []netease.Track, size float32) {
+	box := ui.Box(c.Key("mosaic")).Size(size, size).Shrink(0).Radius(14).ClipY().Border(1, white.Alpha(0.12)).Margin(0, 12, 0, 0)
 	box.Children(func() {
 		for i := range min(4, len(tracks)) {
 			ui.Box(c).Absolute().Left(float32(i%2)*size/2).Top(float32(i/2)*size/2).Size(size/2, size/2).Children(func() {
@@ -268,8 +262,9 @@ func weekPlayMark(c *ui.Context, hovered, current, playing bool) {
 	const size = 26
 	shown := ui.Box(c.Key("mark")).Absolute().Right(6).Bottom(6).Size(size, size).Radius(999).Center().PassThrough().
 		Background(white).Shadow(0, 4, 10, -2, ui.RGBA(0, 0, 0, 0.35))
-	on := shown.AnimateTo("on", b2f(hovered || current), ui.Snappy)
-	shown.Opacity(on).AnimatePose(ui.Pose{Scale: 0.7 + 0.3*on}, ui.Snappy)
+	if !hovered && !current {
+		shown.Opacity(0)
+	}
 	icon := iconPlay
 	if playing {
 		icon = iconPause
@@ -808,9 +803,8 @@ func (a *app) weekRanks(c *ui.Context, r *weekReport, tracks []netease.Track) {
 				for i := range min(4, len(r.albums)) {
 					al := r.albums[i]
 					b := ui.ButtonBase(c.Key(i)).Column().Gap(6).MinWidth(0).Label(al.Name)
-					up := b.AnimateTo("up", b2f(b.Hovered()), ui.Snappy)
 					b.Children(func() {
-						ui.Box(c).FillWidth().AspectRatio(1).Radius(14).ClipY().Translate(0, -2*up).Shadow(0, 6, 14, -6, p.cardShade).Children(func() {
+						ui.Box(c).FillWidth().AspectRatio(1).Radius(14).ClipY().Border(1, p.hairline).Children(func() {
 							a.coverFill(c, al.Cover, 200, 12)
 						})
 						ui.Text(c, al.Name).FontSize(12.5).FontWeight(600).SingleLine()

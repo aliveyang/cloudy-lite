@@ -1,8 +1,6 @@
 package app
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/netease"
@@ -17,9 +15,6 @@ import (
 
 // npDrawerW is how wide the drawer is, at most.
 const npDrawerW = 404
-
-// npDrawerMove is how the drawer comes out and goes back.
-var npDrawerMove = ui.Animation{Spring: ui.SpringOptions{Duration: 480 * time.Millisecond, Bounce: 0.06}}
 
 // npDrawerWidth is how wide the drawer is in a view w wide.
 func npDrawerWidth(w float32) float32 {
@@ -64,7 +59,7 @@ func (a *app) drawComments(c *ui.Context, l commentDrawerLook) {
 	}
 	drawer := ui.Column(c.Key(l.key)).Absolute().Top(l.top).Bottom(l.bottom).Width(l.w).
 		Right(16-slide).Padding(20, 14, 0, 20).Opacity(clamp01(l.k*1.6) * l.opacity).Label("评论").TextColor(a.cmInk())
-	a.paneSurfaceAt(drawer, 26, false, l.w, sceneMenu)
+	a.paneSurface(drawer, 26, false)
 	if !l.out {
 		// Going back, it takes no clicks.
 		drawer.PassThrough()
@@ -87,7 +82,6 @@ func (a *app) drawComments(c *ui.Context, l commentDrawerLook) {
 					at = 1
 				}
 				views := ui.Box(c.Key("comment-views")).Margin(0, 6, 0, 0)
-				a.enterAfterPaint(views, ui.Pose{Fade: 1}, motionFade)
 				views.Children(func() {
 					a.segmentedControl(c.Key("comment-view"), &at, commentViews, true, func(i int) { cs.showNewest(i == 1) })
 				})
@@ -99,9 +93,8 @@ func (a *app) drawComments(c *ui.Context, l commentDrawerLook) {
 		if l.about != "" {
 			// Whose they are: a song's, from its row. Another song's
 			// comes in where the last one's was.
-			about := ui.Text(c.Key(commentAbout{l.about}), l.about).FontSize(12.5).TextColor(a.cmInk().Alpha(0.55)).
+			ui.Text(c.Key(commentAbout{l.about}), l.about).FontSize(12.5).TextColor(a.cmInk().Alpha(0.55)).
 				SingleLine().Margin(-4, 6, 6, 0)
-			a.enterAfterPaint(about, ui.Pose{Fade: 1, Y: 4}, motionSwap)
 		}
 		ui.Column(c.Key("comment-drawer-body")).Grow(1).MinHeight(0).ClipY().Children(func() {
 			a.commentsPane(c, l.cs)
@@ -116,7 +109,7 @@ func (a *app) cmInk() ui.Color { return a.inkOn(false).text }
 // cmShimmer is the skeleton of comments loading, in the drawer's ink.
 func (a *app) cmShimmer(c *ui.Context) shimmer {
 	ink := a.cmInk()
-	return shimmer{base: ink.Alpha(0.1), sheen: ink.Alpha(0.2)}.in(c)
+	return shimmer{base: ink.Alpha(0.1)}.in(c)
 }
 
 // npCommentsHere reports whether the pane Now Playing shows is where the
@@ -125,7 +118,7 @@ func (a *app) cmShimmer(c *ui.Context) shimmer {
 // lyrics (the owner, 2026-12-01: it stayed out over them).
 func (a *app) npCommentsHere() bool {
 	switch a.npPane {
-	case paneLyrics, paneProgram, paneCaptions:
+	case paneLyrics, paneProgram:
 		return true
 	}
 	return false

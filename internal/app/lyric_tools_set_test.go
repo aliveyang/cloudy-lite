@@ -75,7 +75,7 @@ func TestNowPlayingSettingsAtTheCorner(t *testing.T) {
 	for _, tc := range []struct {
 		pane int
 		want settingsCategory
-	}{{paneLyrics, settingsLyrics}, {paneStage, settingsLyrics}, {paneQueue, settingsNowPlaying}} {
+	}{{paneLyrics, settingsLyrics}, {paneQueue, settingsNowPlaying}} {
 		a := newTestApp()
 		a.settings = defaultSettings()
 		a.settings.NpCalm = false

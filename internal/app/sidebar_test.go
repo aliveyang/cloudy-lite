@@ -19,7 +19,6 @@ import (
 // Expanding the sidebar keeps the page in place and the left button still opens the full page.
 func TestSidebarPlaylistExpand(t *testing.T) {
 	a := mineApp(t, 12)
-	a.motion = motionOff
 	tt := ui.NewTester(a.view, 1200, 1200)
 	tt.Frame()
 	before := a.route
@@ -53,7 +52,6 @@ func TestSidebarPlaylistExpand(t *testing.T) {
 // A drag can bring a formerly hidden playlist to the top without disturbing liked songs or the main page order.
 func TestSidebarPlaylistDragKeepsOrder(t *testing.T) {
 	a := mineApp(t, 12)
-	a.motion = motionOff
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	tt := ui.NewTester(a.view, 1200, 1200)
 	if err := tt.Click("向下展开 12 个"); err != nil {
@@ -99,7 +97,6 @@ func TestSidebarPlaylistDragKeepsOrder(t *testing.T) {
 func TestSidebarPlaylistDragScrolls(t *testing.T) {
 	a := mineApp(t, 28)
 	a.settings.SidebarAll = true
-	a.motion = motionOff
 	var viewport ui.Rect
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.view(c)
@@ -137,12 +134,10 @@ func TestSidebarPlaylistFooterFrames(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			a := mineApp(t, 10)
-			a.settings.SidebarGlass = false
 			a.settings.SidebarWidth = 275
 			if theme == "dark" {
 				a.settings.SidebarWidth = sidebarWidth
 			}
-			a.motion = motionOff
 			tt := ui.NewTester(a.view, 1100, 1150)
 			tt.SetDark(theme == "dark")
 			save := func(state string) {
@@ -245,7 +240,6 @@ func TestNewPlaylistInCollapsedSidebar(t *testing.T) {
 // never played after in their order; and they are not dragged (#195).
 func TestSidebarPlaylistsByRecentPlay(t *testing.T) {
 	a := mineApp(t, 6)
-	a.motion = motionOff
 	a.settings.SidebarRecent = true
 	a.settings.SidebarPlaylistOrder = map[int64][]int64{1: {105, 104, 103, 102, 101}}
 	now := time.Now().Unix()
@@ -279,7 +273,6 @@ func TestSidebarPlaylistDragFrames(t *testing.T) {
 	os.MkdirAll(dir, 0o755)
 	a := mineApp(t, 10)
 	a.settings.SidebarAll = true
-	a.motion = motionFull
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	tt := ui.NewTester(a.view, 1100, 1000)
 	tt.Frame()

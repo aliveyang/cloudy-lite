@@ -4,7 +4,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -323,7 +322,6 @@ func (a *app) sideManager(c *ui.Context, ink paneInk) {
 		}
 		return i
 	}
-	glide := ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.15}}
 	row := func(i int, id string) {
 		it, _ := sideItemOf(id)
 		r := ui.Row(c.Key(id)).Absolute().Top(0).Left(0).Right(0).Height(rowH).Gap(10).Padding(6, 8, 6, 8).Radius(14).
@@ -344,19 +342,17 @@ func (a *app) sideManager(c *ui.Context, ink paneInk) {
 			}
 			d.dragging, dragged = false, false
 		}
-		pose := ui.Pose{Y: float32(slot(i)) * step}
+		top := float32(slot(i)) * step
 		if dragged {
 			lo, hi := -float32(i)*step-6, float32(len(shown)-1-i)*step+6
-			pose = ui.Pose{Y: float32(i)*step + max(lo, min(hi, d.dy)), Scale: 1.02}
+			top = float32(i)*step + max(lo, min(hi, d.dy))
 			lifted := ui.Hex("#ffffff")
 			if a.pal.dark {
 				lifted = ui.Hex("#323238")
 			}
-			r.Cursor(ui.CursorGrabbing).Shadow(0, 10, 24, -8, ui.RGBA(0, 0, 0, 0.35)).Background(lifted)
-			r.AnimatePose(pose, ui.Animation{Spring: ui.SpringOptions{Duration: 70 * time.Millisecond}})
-		} else {
-			r.AnimatePose(pose, glide)
+			r.Cursor(ui.CursorGrabbing).Background(lifted).Border(1, ink.line)
 		}
+		r.Top(top)
 		r.Children(func() {
 			ui.Box(c).Size(14, 20).Shrink(0).Draw(func(p *ui.Painter, b ui.Rect) {
 				for x := range 2 {

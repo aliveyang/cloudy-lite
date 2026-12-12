@@ -22,7 +22,7 @@ import (
 func TestDeskLinesAlign(t *testing.T) {
 	for _, c := range []struct{ align, want string }{{"left", "left"}, {"", "middle"}, {"right", "right"}} {
 		a := deskTestApp("夜空中最亮的星")
-		a.settings.DeskLyrics, a.settings.DeskAlign, a.settings.DeskStill = true, c.align, true
+		a.settings.DeskLyrics, a.settings.DeskAlign = true, c.align
 		tt := ui.NewTester(a.deskView, deskW, a.deskLieH())
 		tt.Frame()
 		tt.Frame()
@@ -46,59 +46,6 @@ func TestDeskLinesAlign(t *testing.T) {
 	}
 }
 
-// The line changing rises in as the one before goes (#173): over a moment,
-// not at once; at once with the switch off, or no motion.
-func TestDeskLineSwaps(t *testing.T) {
-	a := deskTestApp("夜空中最亮的星")
-	a.motion = motionFull
-	tt := ui.NewTester(func(c *ui.Context) {
-		m, next := a.deskLines()
-		in, out := a.deskSwapping(c, m, next, false)
-		if in < 1 || out < 1 {
-			ui.Text(c, "swapping")
-		}
-	}, 200, 100)
-	tt.Frame()
-	if tt.HasText("swapping") {
-		t.Fatal("swaps as the first line shows")
-	}
-	a.pl.Hold(100*time.Second + time.Millisecond)
-	tt.Frame()
-	if !tt.HasText("swapping") {
-		t.Fatal("the next line came at once")
-	}
-	in, out := a.desk.swap.at, a.desk.swap.old.text
-	if in.IsZero() || out != "夜空中最亮的星" {
-		t.Fatalf("swapping from %q at %v", out, in)
-	}
-	tt.Advance(deskSwapIn + 20*time.Millisecond)
-	tt.Frame()
-	if tt.HasText("swapping") {
-		t.Error("still swapping after it should be in")
-	}
-
-	for name, set := range map[string]func(*app){
-		"switch off": func(a *app) { a.settings.DeskStill = true },
-		"no motion":  func(a *app) { a.motion = motionOff },
-	} {
-		a := deskTestApp("夜空中最亮的星")
-		a.motion = motionFull
-		set(a)
-		tt := ui.NewTester(func(c *ui.Context) {
-			m, next := a.deskLines()
-			if in, out := a.deskSwapping(c, m, next, false); in < 1 || out < 1 {
-				ui.Text(c, "swapping")
-			}
-		}, 200, 100)
-		tt.Frame()
-		a.pl.Hold(100*time.Second + time.Millisecond)
-		tt.Frame()
-		if tt.HasText("swapping") {
-			t.Errorf("%s: the line swaps", name)
-		}
-	}
-}
-
 // The more panel turns on 固定在桌面 (#233) and hides the unlock button
 // (#255), lines the lyrics up and makes them fainter (#173).
 func TestDeskMoreOptions(t *testing.T) {
@@ -113,7 +60,6 @@ func TestDeskMoreOptions(t *testing.T) {
 	}{
 		{"固定在桌面", func() bool { return a.settings.DeskDown }},
 		{"锁定后隐藏解锁按钮", func() bool { return a.settings.DeskNoUnlock }},
-		{"换句动画", func() bool { return a.settings.DeskStill }},
 	} {
 		if err := tt.Click(c.label); err != nil {
 			t.Fatal(err)
@@ -261,7 +207,6 @@ func TestDeskOptionsFrames(t *testing.T) {
 	a = newTestApp()
 	a.settings = defaultSettings()
 	a.settings.DeskLyrics = true
-	a.motion = motionFull
 	a.pl.Cue([]netease.Track{{ID: 7, Name: "x", Duration: 200000}})
 	a.pl.SetLyrics([]lyrics.Line{
 		{Text: "夜空中最亮的星", Translation: "The brightest star in the night sky"},

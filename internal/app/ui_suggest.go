@@ -97,14 +97,11 @@ func suggestionList(res netease.Suggestions) []suggestion {
 func searchButton(c *ui.Context, color ui.Color, on bool) ui.Element {
 	b := ui.Row(c).Size(24, 28).Shrink(0).Margin(0, -5, 0, 0).Center().Radius(999).
 		Role(ui.RoleButton).Label("提交搜索").TextColor(color).KeepFocus()
-	bg, pose := ui.Transparent, ui.Pose{}
+	bg := ui.Transparent
 	if on && b.Hovered() {
 		bg = ui.RGBA(128, 128, 128, 0.14)
 	}
-	if on && b.Pressed() {
-		pose.Scale = 0.88
-	}
-	b.Background(b.AnimateColor("bg", bg, motionHover)).AnimatePose(pose, ui.Snappy)
+	b.Background(b.AnimateColor("bg", bg, motionHover))
 	b.Children(func() { ui.Icon(c, iconSearch).Size(14, 14) })
 	return b
 }
@@ -142,14 +139,6 @@ func (a *app) searchField(c *ui.Context) {
 		if q == "" && len(a.settings.SearchHistory) == 0 {
 			cb.SetOpen(false)
 		}
-		// It grows down out of the field's foot, as Spotlight's, from a
-		// sliver under it as wide as it: over the field, it hid what is
-		// typed. It goes back into it as rows built where it was, as it
-		// last showed (growGhost): the combobox builds it no more.
-		open := cb.Open()
-		grown := a.growK(c, "suggest", open, growOpen)
-		from := field.Bounds()
-		from.Y, from.H = from.Y+from.H+8, 10
 		cb.Popup(func(panel ui.Element) {
 			panel.AttachTo(field, ui.AnchorBottomStart, ui.AnchorTopStart).Width(360).Margin(8, 0, 0, 0)
 			shown := suggestShown{q: q}
@@ -163,7 +152,7 @@ func (a *app) searchField(c *ui.Context) {
 				}
 			}
 			a.suggestShown = shown
-			a.growInside(c, panel, "suggest", grown, true, from, 8, 20, 360, 0, a.suggestList(c, shown, func(key, label string) ui.Element {
+			a.popoverPanel(c, "suggest", 20, 360, 0, a.suggestList(c, shown, func(key, label string) ui.Element {
 				row := cb.Item(key).Label(label)
 				if row.Highlighted() {
 					row.Background(p.hover)
@@ -173,13 +162,6 @@ func (a *app) searchField(c *ui.Context) {
 				iconButton(c.Key("clear"), iconTrash, 14, p.muted, "清空搜索历史").KeepFocus().OnClick(a.clearSearchHistory)
 			}))
 		})
-		if !open {
-			a.growGhost(c, "suggest", grown, from, 8, 20, 360, 0, a.suggestList(c, a.suggestShown, func(key, _ string) ui.Element {
-				return ui.Row(c.Key(key))
-			}, func() {
-				ui.Box(c).Size(30, 30)
-			}))
-		}
 		// Enter on an option closes the combobox before Chosen reports it.
 		// Keep the suggestions until the choice has been resolved.
 		if key, ok := cb.Chosen(); ok {

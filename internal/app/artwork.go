@@ -18,28 +18,18 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"netease-music-mygo/internal/netease"
-	"netease-music-mygo/internal/scene"
 )
 
-// artwork is a cover, decoded and ready to draw, with what the player
-// derives from it: its color, and a blurred copy to fill a backdrop.
+// artwork is a cover, decoded once for the GPU, with its main color kept
+// only when the current cover asked for it.
 type artwork struct {
-	bmp      *ui.Bitmap
-	sticker  *stickerAnimation
-	backdrop *ui.Bitmap
-	tint     ui.Color // the cover's most vivid color
-	// light is how light the cover is on the whole, 0 black to 1 white,
-	// for a cover with a backdrop: a dark one is lifted on a light page.
-	light float32
-	// palette is what the cover is made of, its ground first
-	// (coverPalette), for Now Playing's covers, which have a backdrop.
-	palette []ui.Color
-	// scene is what 换景 sees of it, for a cover with a backdrop.
-	scene   scene.Cover
+	bmp     *ui.Bitmap
+	sticker *stickerAnimation
+	tint    ui.Color // the cover's main color, for the view that asked
 	failed  bool
 	retryAt time.Time // a failed request can be tried again after this time
 	used    time.Time // when it was last asked for
-	size    int       // the bytes it keeps: its data, and the backdrop's pixels
+	size    int       // the bytes it keeps: its compressed data
 }
 
 // artCache loads covers on goroutines and keeps them, up to artLimit
@@ -70,10 +60,10 @@ type artCache struct {
 // is still a thousand or more: going back to a page shows its covers as
 // they were rather than loading them again. Hidden to the tray, the cache
 // keeps only hiddenArtLimit (see releaseHidden).
-const artLimit = 32 << 20
+const artLimit = 16 << 20
 
 func newArtCache(post func(func())) *artCache {
-	return &artCache{art: map[string]*artwork{}, gone: map[string]weak.Pointer[artwork]{}, busy: map[string]bool{}, sem: make(chan struct{}, 8), post: post, now: time.Now, limit: artLimit}
+	return &artCache{art: map[string]*artwork{}, gone: map[string]weak.Pointer[artwork]{}, busy: map[string]bool{}, sem: make(chan struct{}, 4), post: post, now: time.Now, limit: artLimit}
 }
 
 // add keeps a cover, and drops those asked for least recently once the
@@ -148,21 +138,19 @@ func (c *artCache) peek(url string) *artwork {
 
 // get returns the cover at url, or nil while it loads.
 func (c *artCache) get(url string, backdrop bool) *artwork {
-	return c.getArtwork(url, backdrop, false, false)
+	return c.getArtwork(url, backdrop, false)
 }
 
-func (c *artCache) getSticker(url string, animate bool) *artwork {
-	return c.getArtwork(url, false, true, animate)
+func (c *artCache) getSticker(url string) *artwork {
+	return c.getArtwork(url, false, true)
 }
 
-func (c *artCache) getArtwork(url string, backdrop, sticker, animate bool) *artwork {
+func (c *artCache) getArtwork(url string, backdrop, sticker bool) *artwork {
 	if url == "" {
 		return nil
 	}
 	key := url
-	if animate {
-		key += "#sticker"
-	} else if backdrop {
+	if backdrop {
 		key += "#backdrop"
 	}
 	now := c.now()
@@ -188,7 +176,7 @@ func (c *artCache) getArtwork(url string, backdrop, sticker, animate bool) *artw
 	c.busy[key] = true
 	go func() {
 		c.sem <- struct{}{}
-		a, err := loadArtVia(c.disk, url, backdrop, sticker, animate)
+		a, err := loadArtVia(c.disk, url, backdrop, sticker)
 		<-c.sem
 		c.post(func() {
 			delete(c.busy, key)
@@ -218,13 +206,13 @@ const artRelease = time.Second
 // until restart or making a new request on every frame while offline.
 const artRetry = 30 * time.Second
 
-func loadArt(url string, backdrop, sticker, animate bool) (*artwork, error) {
-	return loadArtVia(nil, url, backdrop, sticker, animate)
+func loadArt(url string, backdrop, sticker bool) (*artwork, error) {
+	return loadArtVia(nil, url, backdrop, sticker)
 }
 
 // loadArtVia is loadArt, reading the bytes from disk if it keeps them,
 // and keeping those it fetches.
-func loadArtVia(disk *artDisk, url string, backdrop, sticker, animate bool) (*artwork, error) {
+func loadArtVia(disk *artDisk, url string, backdrop, sticker bool) (*artwork, error) {
 	var limit int64
 	if sticker {
 		limit = stickerInputLimit
@@ -236,7 +224,7 @@ func loadArtVia(disk *artDisk, url string, backdrop, sticker, animate bool) (*ar
 			return nil, err
 		}
 	}
-	a, err := artOf(b, url, backdrop, sticker, animate)
+	a, err := artOf(b, url, backdrop, sticker)
 	if err == nil && !kept {
 		disk.write(url, b)
 	}
@@ -244,28 +232,24 @@ func loadArtVia(disk *artDisk, url string, backdrop, sticker, animate bool) (*ar
 }
 
 // artOf makes the artwork of b, the bytes of the picture at url.
-func artOf(b []byte, url string, backdrop, sticker, animate bool) (*artwork, error) {
-	if animate {
-		return decodeStickerArt(b)
-	}
+func artOf(b []byte, url string, backdrop, sticker bool) (*artwork, error) {
 	if sticker && isWebPSticker(b) {
 		return decodeWebPStickerFrames(b, 1)
 	}
 	if _, n := netease.LocalSize(url); n > 0 {
 		b = thumbnail(b, n)
 	}
-	bmp, img, err := decodeArt(b)
+	bmp, err := decodeBitmap(b)
 	if err != nil {
 		return nil, err
 	}
-	a := &artwork{bmp: bmp, tint: dominantColor(img), size: len(b)}
+	a := &artwork{bmp: bmp, size: len(b)}
 	if backdrop {
-		blurred := blurImage(img)
-		a.backdrop = ui.NewBitmap(blurred)
-		a.size += len(blurred.Pix)
-		a.palette = coverPalette(img)
-		a.light = meanLight(img)
-		a.scene = scene.CoverOf(img)
+		// Only the current cover asks for its color: decode it once more,
+		// here and now, rather than for every row.
+		if img, err := decodeImage(b); err == nil {
+			a.tint = dominantColor(img)
+		}
 	}
 	return a, nil
 }
@@ -311,6 +295,11 @@ func decodeArt(b []byte) (*ui.Bitmap, image.Image, error) {
 	}
 	bmp, err := ui.DecodeBitmap(b)
 	return bmp, img, err
+}
+
+// decodeBitmap decodes a cover for the GPU only: no CPU pixels, no palette.
+func decodeBitmap(b []byte) (*ui.Bitmap, error) {
+	return ui.DecodeBitmap(stripPNGAlphaTransparency(stillCover(b)))
 }
 
 func fetchImage(url string) (image.Image, error) {
@@ -404,7 +393,7 @@ func meanLight(img image.Image) float32 {
 	small := shrink(img, 16)
 	sum, n := 0.0, 0
 	for i := 0; i < len(small.Pix); i += 4 {
-		sum += luminance(ui.RGB(small.Pix[i], small.Pix[i+1], small.Pix[i+2]))
+		sum += float64(luminance(ui.RGB(small.Pix[i], small.Pix[i+1], small.Pix[i+2])))
 		n++
 	}
 	if n == 0 {

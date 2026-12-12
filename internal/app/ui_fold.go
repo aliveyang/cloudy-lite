@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -23,14 +22,14 @@ func (a *app) foldButton(c *ui.Context, open bool, n int) bool {
 	if b.Hovered() {
 		bg = p.press
 	}
-	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond}))
+	b.Background(b.AnimateColor("bg", bg, motionHover))
 	b.Children(func() {
 		ui.Text(c, label).FontSize(12.5).SingleLine()
 		turn := float32(0)
 		if open {
 			turn = 180
 		}
-		ui.Icon(c, iconDown).Size(12, 12).TextColor(p.muted).Rotate(b.AnimateTo("turn", turn, motionFast))
+		ui.Icon(c, iconDown).Size(12, 12).TextColor(p.muted).Rotate(turn)
 	})
 	return b.Clicked()
 }

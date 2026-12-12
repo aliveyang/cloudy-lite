@@ -11,18 +11,15 @@ import (
 // Local presentation identity is separate from every server ID, including ID=0.
 // Confirmed records retain their alias for pagination and never enter messages.
 type privateOutgoing struct {
-	key                  uint64
-	message              netease.PrivateMessage
-	at                   time.Time
-	entrance             privateBubbleEntrance
-	divider              bool
-	snapshot             *privateSendReveal
-	confirmed            *privateMessageIdentity
-	visual               *privateMessageIdentity // display association only, never confirmation
-	failed               bool
-	detail               string
-	failedAt, clearedAt  time.Time
-	clearIcon, clearText float32
+	key       uint64
+	message   netease.PrivateMessage
+	at        time.Time
+	divider   bool
+	snapshot  *privateSendReveal
+	confirmed *privateMessageIdentity
+	visual    *privateMessageIdentity // display association only, never confirmation
+	failed    bool
+	detail    string
 }
 
 func (chat *privateChat) addOutgoing(text string, at time.Time, self int64) *privateOutgoing {

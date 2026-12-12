@@ -13,7 +13,6 @@ func TestNowPlayingSpaceWithRetainedSearchFocus(t *testing.T) {
 	for _, glass := range []bool{false, true} {
 		t.Run(fmt.Sprintf("glass=%v", glass), func(t *testing.T) {
 			a := transitionPlaylist()
-			a.settings.GlobalGlass = glass
 			out := audio.NewPlayer(&silence{})
 			out.SetVolume(0)
 			out.Play()

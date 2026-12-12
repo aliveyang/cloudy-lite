@@ -1,7 +1,6 @@
 package app
 
 import (
-	"image"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -17,21 +16,12 @@ const (
 	trayPopupGap = 8
 	// trayClickGap keeps the visible card slightly clear of the right-click point.
 	trayClickGap = 4
-	// The card's shadow: down by Y, blurred by Blur, drawn in by Spread,
-	// it reaches Y+Blur+Spread below the card, within trayPopupMargin.
-	trayShadowY, trayShadowBlur, trayShadowSpread = 8, 22, -8
 )
 
-// trayGlass reports whether the tray menu is glass: it follows 界面玻璃 (or
-// global glass), as the app's own menus do.
-var trayGlass = func(a *app) bool { return a.settings.glassIn(sceneMenu) }
-
-// The platform's parts, replaced in tests: where the icon right-clicked is,
-// and a copy of the screen under the menu for its glass.
+// The platform's parts, replaced in tests: where the icon right-clicked is.
 var (
-	trayHost          = trayHostAtCursor
-	trayCaptureBehind = captureBehind
-	trayPlace         = trayPlaceAtCursor
+	trayHost  = trayHostAtCursor
+	trayPlace = trayPlaceAtCursor
 )
 
 // trayPopupPos places the outer flyout window (including its trayPopupMargin
@@ -131,14 +121,6 @@ func (a *app) toggleTrayPopup() {
 		// No text Effect: the solid card stays readable.
 		Content: ui.View(a.trayPopupView),
 	}
-	a.trayPopupGlass, a.trayBackdrop = trayGlass(a), nil
-	a.trayPopupEnter, a.trayPopupOrigin = true, ui.Point{}
-	var crop func(uintptr) image.Image
-	if a.trayPopupGlass {
-		// What the menu is about to cover, for its glass to blur as the
-		// app's glass blurs the page: a desktop window has no page under it.
-		crop = trayCaptureBehind()
-	}
 	var w trayPopupWindow
 	w = newTrayPopupWindow(opts, func(e *mygo.CloseEvent) {
 		if !a.quitting {
@@ -153,9 +135,7 @@ func (a *app) toggleTrayPopup() {
 	if h, ok := w.(interface{ NativeHandle() uintptr }); ok {
 		hwnd = h.NativeHandle()
 	}
-	if origin, ok := trayPlace(hwnd); ok {
-		a.trayPopupOrigin = origin
-	} else if hasClick {
+	if _, ok := trayPlace(hwnd); !ok && hasClick {
 		if p, ok := w.(interface {
 			Bounds() mygo.Rectangle
 			SetPosition(x, y int)
@@ -164,17 +144,10 @@ func (a *app) toggleTrayPopup() {
 			if d.Bounds.Width > 0 && d.Bounds.Height > 0 {
 				pos := trayPopupPos(click, p.Bounds(), d.Bounds)
 				p.SetPosition(pos.X, pos.Y)
-				a.trayPopupOrigin = trayPopupOrigin(click, pos)
 			}
 		}
 	}
 	w.Show()
-	if crop != nil {
-		if img := crop(hwnd); img != nil {
-			a.trayBackdrop = ui.NewBitmap(img)
-			w.Invalidate()
-		}
-	}
 	done := make(chan struct{})
 	a.trayPopupDone = done
 	watchTrayPopup(hwnd, host, done, func() {
@@ -196,7 +169,7 @@ func (a *app) finishTrayPopup(action func()) {
 	if w == nil {
 		return
 	}
-	a.trayPopup, a.trayBackdrop = nil, nil
+	a.trayPopup = nil
 	if a.trayPopupDone != nil {
 		close(a.trayPopupDone)
 		a.trayPopupDone = nil
@@ -230,14 +203,6 @@ func (a *app) trayCommands() [][]trayCommand {
 	if a.settings.DeskLyrics {
 		lyricsState = "已开启"
 	}
-	miniOpen := a.miniWin != nil && a.miniWin.IsVisible()
-	if onMiniOpen != nil {
-		miniOpen = onMiniOpen(a)
-	}
-	miniLabel, miniRun := "迷你窗口", a.showMini
-	if miniOpen {
-		miniLabel, miniRun = "关闭迷你窗口", a.closeMini
-	}
 	front := func(fn func()) func() {
 		return func() { mygo.App.Focus(); fn() }
 	}
@@ -246,11 +211,9 @@ func (a *app) trayCommands() [][]trayCommand {
 		{
 			{icon: iconLyrics, label: "桌面歌词", status: lyricsState, run: a.toggleDeskLyrics},
 			{icon: iconLock, label: lockLabel, status: lockState, run: a.toggleDeskLock},
-			{icon: iconMiniWin, label: miniLabel, run: miniRun},
 		},
 		{
 			{icon: iconSettings, label: "设置…", run: front(a.openSettings)},
-			{icon: iconTrayUpdate, label: "检查更新…", run: front(a.checkForUpdates)},
 			{icon: iconSignOut, label: "退出Cloudy", run: mygo.App.Quit},
 		},
 	}
@@ -273,44 +236,10 @@ func (a *app) trayPopupView(c *ui.Context) {
 		inset := func(e ui.Element) ui.Element {
 			return e.Absolute().Top(trayPopupMargin).Left(trayPopupMargin).Right(trayPopupMargin).Bottom(trayPopupMargin)
 		}
-		// Match the panes' enter curve and scale using Jump+AnimateTo: a brand-new
-		// flyout window has no prior-frame parent, so ElementTransition.Enter does
-		// not run on frame 1.
 		sheet := inset(ui.Box(c.Key("tray-sheet")))
-		if level := a.motionLevel(c); level != motionOff {
-			if a.trayPopupEnter {
-				a.trayPopupEnter = false
-				sheet.Jump("enter", 0)
-			}
-			k := clamp01(sheet.AnimateTo("enter", 1, motionPane))
-			if k < 1 {
-				sheet.Opacity(k)
-				if level == motionFull {
-					s := lerp(0.86, 1, k)
-					sheet.TransformOrigin(a.trayPopupOrigin.X, a.trayPopupOrigin.Y).Scale(s, s)
-				}
-			}
-		} else {
-			a.trayPopupEnter = false
-		}
 		sheet.Children(func() {
-			if a.trayPopupGlass && a.trayBackdrop != nil {
-				// The desktop as it was under the card, which the card's glass
-				// takes as the app's glass takes the page.
-				ui.Box(c.Key("tray-behind")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(20).Clip().Children(func() {
-					ui.Image(c, a.trayBackdrop).Absolute().Top(-trayPopupMargin).Left(-trayPopupMargin).
-						Size(trayPopupWidth, trayPopupHeight)
-				})
-			}
-			card := ui.Column(c.Key("tray-card")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
-			if a.trayPopupGlass {
-				a.paneSurface(card, 20, false)
-			} else {
-				card.Radius(20).Background(bg).Border(.5, edge)
-			}
-			// Its shadow ends within the window's margin: the panes' own, of
-			// a window with room around it, was cut off square at its edges (#22).
-			card.Shadow(0, trayShadowY, trayShadowBlur, trayShadowSpread, ui.RGBA(0, 0, 0, .3))
+			card := ui.Column(c.Key("tray-card")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
+				Radius(20).Background(bg).Border(.5, edge)
 			card.TextColor(p.text).Children(func() {
 				ui.Scroll(c.Key("tray-commands")).Fill().Padding(6).Gap(1).
 					Role(ui.RoleMenu).Label("托盘菜单").FocusGroup(ui.Vertical).Children(func() {

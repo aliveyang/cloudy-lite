@@ -11,13 +11,9 @@ import (
 
 // An album of a list sorted by album — the local music's, the downloads',
 // a playlist's — opens as a page of its own within the list, as the
-// albums of the listener's own page open theirs: its cover flies from its
-// card to the head of the page, its songs come in from the right, and
-// going back (the button, the mouse's back button) shows the albums as
-// they were, scrolled where they were, the cover flying back to its card.
-// Before 1.3.2 the list was kept to the album in place, at once, the
-// album index's chip turned into its name, and leaving it went to the top
-// (a viewer, 1.3.1).
+// albums of the listener's own page open theirs: at once. Going back (the
+// button, the mouse's back button) shows the albums as they were,
+// scrolled where they were.
 
 // albumOpen is the album the list is opened to, if one is.
 func (a *app) albumOpen() (albumGroup, bool) {
@@ -28,21 +24,18 @@ func (a *app) albumOpen() (albumGroup, bool) {
 	return v.groups[0], true
 }
 
-// openAlbum opens the album of key from the albums of the list, its cover
-// flying from from, where its card shows it, if it is. It does so as the
-// next frame builds the list (albumMoved): a click on a card comes while
-// the list builds its rows, from the state it would swap.
-func (a *app) openAlbum(key, cover string, from ui.Rect) {
-	a.plView.move = &albumMove{key: key, cover: cover, from: from}
+// openAlbum opens the album of key from the albums of the list. It does so
+// as the next frame builds the list (albumMoved): a click on a card comes
+// while the list builds its rows, from the state it would swap.
+func (a *app) openAlbum(key string) {
+	a.plView.move = &albumMove{key: key}
 	a.redraw()
 }
 
 // closeAlbum goes back from the album open to the albums, as they were.
 func (a *app) closeAlbum() {
 	if a.plView.album != "" {
-		// Where the head's cover is now, for it to fly back from: the frame
-		// that closes it builds no head.
-		a.plView.move = &albumMove{from: a.headAt}
+		a.plView.move = &albumMove{}
 		a.redraw()
 	}
 }
@@ -50,8 +43,7 @@ func (a *app) closeAlbum() {
 // An albumMove is an album to open, or with no key, the albums to go back
 // to, as the list builds next.
 type albumMove struct {
-	key, cover string
-	from       ui.Rect
+	key string
 }
 
 // albumMoved opens or closes the album asked for, before the list builds.
@@ -80,42 +72,18 @@ func (a *app) albumMoved(now time.Time) {
 		}
 		v.album = m.key
 		a.trackList.ScrollTo(0, ui.Start)
-		a.albumSlide(48, now)
-		if m.cover != "" && m.from.W > 0 && a.motion == motionFull {
-			a.flight = coverFlight{url: m.cover, from: m.from, rFrom: 14}
-		}
 	default:
-		g, open := a.albumOpen()
 		v.album = ""
 		a.trackList.ScrollTo(max(0, v.backRow), ui.Start)
 		v.backRow = 0
-		a.albumSlide(-48, now)
-		if open && g.cover != "" && a.motion == motionFull && m.from.W > 0 {
-			a.flight = coverFlight{url: g.cover, from: m.from, rTo: 14, back: true}
-		}
 	}
-}
-
-// albumSlide has the rows coming in slide from dx, as an album opens or
-// closes.
-func (a *app) albumSlide(dx float32, now time.Time) {
-	a.more.switchedAt, a.more.slideX = now, dx
-}
-
-// albumHeadIn has e, the head of the list, come in as the rows do while an
-// album opens or closes.
-func (a *app) albumHeadIn(c *ui.Context, e ui.Element) {
-	if a.motion == motionOff || a.more.slideX == 0 || c.Now().Sub(a.more.switchedAt) > 600*time.Millisecond {
-		return
-	}
-	e.Transition(ui.ElementTransition{Animation: &viewSlide, Enter: &ui.Motion{X: a.more.slideX}})
 }
 
 // albumHead heads the album open: back to the albums, its cover, name and
 // what it holds, and what plays it.
 func (a *app) albumHead(c *ui.Context, g albumGroup, tracks []netease.Track) {
 	p := a.pal
-	// It slides in with the rows under it (the list's head, albumSlideIn).
+	// The head is built with the rows under it.
 	head := ui.Column(c.Key("album-open-"+g.key)).Gap(14).Padding(0, 0, 26, 0)
 	head.Children(func() {
 		back := ui.ButtonBase(c.Key("album-back")).Height(30).PaddingX(10).Gap(4).Radius(999).AlignItems(ui.Center).

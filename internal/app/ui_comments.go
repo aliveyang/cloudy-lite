@@ -126,61 +126,20 @@ func (a *app) commentCount() int {
 	return a.tabCount.n
 }
 
-// rollState is a count as it rolls from one value to another.
+// rollState keeps the last count shown.
 type rollState struct {
-	n    int
-	up   bool       // whether it went up, last it changed
-	exit *ui.Motion // where the characters shown go as it changes
+	n int
 }
-
-// rollLine is how far a character rolls, about a line of the tab's text.
-const rollLine = 16
 
 // rollCount is rollText in the size of the comments' count.
 func rollCount(c *ui.Context, st *rollState, n int, text string, fg ui.Color) {
 	rollText(c, st, n, text, fg, 13)
 }
 
-// rollText shows n as text, each character in a slot of its own, as
-// the wheels of a counter: one that changes rolls out as the next rolls
-// in, upward as n grows and downward as it shrinks, the others staying.
+// rollText shows n as static text.
 func rollText(c *ui.Context, st *rollState, n int, text string, fg ui.Color, size float32) {
-	if n != st.n {
-		st.up = n > st.n
-		dir := float32(1)
-		if !st.up {
-			dir = -1
-		}
-		if st.exit != nil {
-			// The characters shown leave from this frame on, which first
-			// knows the way.
-			st.exit.Y = -dir * rollLine
-		}
-		st.n, st.exit = n, &ui.Motion{}
-	}
-	dir := float32(1)
-	if !st.up {
-		dir = -1
-	}
-	chars := []rune(text)
-	// Clipped to its line, a character leaves out of sight.
-	ui.Row(c).ClipY().Children(func() {
-		for i, ch := range chars {
-			// Slots go by their place from the right, as the wheels of a
-			// counter do: the units are always the last.
-			k := len(chars) - 1 - i
-			roll := ui.Animation{Spring: ui.SpringOptions{Duration: 420 * time.Millisecond, Bounce: 0.15}, Delay: time.Duration(k) * 30 * time.Millisecond}
-			slot := ui.Box(c.Key(k)).Transition(ui.ElementTransition{
-				Animation: &roll, Size: true,
-				Enter: &ui.Motion{Y: dir * rollLine, Collapse: true},
-				Exit:  &ui.Motion{Collapse: true},
-			})
-			slot.Children(func() {
-				ui.Text(c.Key(ch), string(ch)).FontSize(size).FontWeight(600).FontFeatures("tnum").TextColor(fg).
-					Transition(ui.ElementTransition{Animation: &roll, Colors: true, Enter: &ui.Motion{Y: dir * rollLine}, Exit: st.exit})
-			})
-		}
-	})
+	st.n = n
+	ui.Text(c, text).FontSize(size).FontWeight(600).FontFeatures("tnum").TextColor(fg)
 }
 
 // count formats a count as people in China read it, to a tenth of a 万.
@@ -205,7 +164,6 @@ func (a *app) commentsPane(c *ui.Context, cs *commentState) {
 	a.commentComposer(c, cs)
 	if len(cs.hot) == 0 && len(cs.latest) == 0 {
 		if cs.loading || !cs.loaded && cs.err == "" {
-			a.mk.comments = time.Now() // what comes in place of the skeleton fades in
 			ui.Column(c).Grow(1).Padding(4, 8, 0, 0).Gap(2).Children(func() {
 				s := a.cmShimmer(c)
 				s.text(c, 13, 1.3).Width(56).Margin(18, 12, 6, 12)
@@ -237,15 +195,9 @@ func (a *app) commentsPane(c *ui.Context, cs *commentState) {
 		key, at = "comments-new", &cs.scrollNew
 	}
 	scroll := ui.Scroll(c.Key(key)).Grow(1).TrackScroll(at).Padding(4, 8, 48, 0)
-	if cs.swapped {
-		a.enterAfterPaint(scroll, ui.Pose{Fade: 1}, motionSwap)
-	}
 	if !newest {
 		scroll.Children(func() {
 			col := ui.Column(c).Gap(2)
-			if cs.swapped {
-				a.enterAfterPaint(col, ui.Pose{Y: 8}, motionSwap)
-			}
 			col.Children(func() {
 				// Over a copy: a row's delete takes its comment out of the
 				// lists as the rows are built (removeComment), which read
@@ -256,7 +208,6 @@ func (a *app) commentsPane(c *ui.Context, cs *commentState) {
 				}
 				ui.Row(c.Key("foot")).Height(56).Center().Children(func() {
 					more := ui.ButtonBase(c.Key("to-newest")).Padding(6, 14).Radius(999).FocusRing(false).Label("查看最新评论")
-					a.pressPose(more, 0.96)
 					veil := a.inkOn(false).hover
 					if !more.Hovered() {
 						veil = veil.Alpha(0)
@@ -276,39 +227,14 @@ func (a *app) commentsPane(c *ui.Context, cs *commentState) {
 	var end ui.Rect
 	scroll.Children(func() {
 		col := ui.Column(c).Gap(2)
-		if cs.swapped {
-			a.enterAfterPaint(col, ui.Pose{Y: 8}, motionSwap)
-		}
 		col.Children(func() {
 			latest := cs.latest
-			// A comment deleted leaves where it was, those after it
-			// closing up (list_leave.go).
-			list := "comments:" + cs.thread
-			keys := make([]any, len(latest))
 			for i := range latest {
-				keys[i] = latest[i].ID
-			}
-			leaving := a.keyedRowsLeaving(c, list, cs.thread, keys, func(i int) any { return latest[i] }, 10)
-			for _, l := range leaving {
-				cm := l.item.(netease.Comment)
-				l.draw = func(c *ui.Context) { a.commentRow(c.Key("row"), cs, &cm, now) }
-			}
-			for r := range len(latest) + len(leaving) {
-				i, gone := leaveRow(leaving, r)
-				if gone != nil {
-					a.leaveGhost(c, leaving, gone, 2)
-					continue
-				}
 				id := latest[i].ID
 				row := ui.Column(c.Key(commentKey{false, id}))
-				if y := a.leaveShift(leaving, i, 2, now); y > 0 {
-					row.Translate(0, y)
-				}
 				row.Children(func() { a.commentRow(c.Key("row"), cs, &latest[i], now) })
-				a.keyedRowLaid(list, id, row.LayoutBounds().H)
 			}
 			if cs.loading {
-				a.mk.comments = time.Now()
 				commentSkeleton(c.Key("more"), a.cmShimmer(c), 2)
 			}
 			ui.Row(c.Key("foot")).Height(56).Center().Children(func() {
@@ -347,7 +273,6 @@ func commentHeadingIn(c *ui.Context, title string, ink ui.Color) {
 func (a *app) commentRow(c *ui.Context, cs *commentState, cm *netease.Comment, now time.Time) {
 	ink := a.cmInk()
 	row := ui.Row(c).Padding(12).Gap(12).Radius(14).AlignItems(ui.Start)
-	a.commentIn(row)
 	row.Children(func() {
 		a.avatar(c, cm.User.AvatarURL, 34, ink.Alpha(0.1))
 		// Its words select by dragging, a word by a double click, and

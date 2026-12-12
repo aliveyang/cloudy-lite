@@ -1,29 +1,14 @@
 {
-  "name": "Cloudy",
-  "identifier": "io.github.nya-owo.cloud-nya",
-  "slug": "cloudy",
-  "version": "1.5.1",
+  "name": "Cloudy Lite",
+  "identifier": "io.github.nya-owo.cloudy-lite",
+  "slug": "cloudy-lite",
+  "version": "1.6.0-lite.1",
   "out": "build",
   "fileAssociations": [
     { "ext": ["mp3"], "name": "MP3 音频", "mimeType": "audio/mpeg", "role": "Viewer" },
     { "ext": ["flac"], "name": "FLAC 音频", "mimeType": "audio/flac", "role": "Viewer" }
   ],
-  "updates": {
-    "publicKey": "F3Su/2E+0t0xrBajRl0Ial0MP4+CxMihdafm/ujNAZg=",
-    "github": "nya-owo/cloudy",
-    "deltas": 3
-  },
-  "macos": {
-    "icon": "icon/AppIcon.icon",
-    "minimumSystemVersion": "13.0"
-  },
-  "linux": {
-    "comment": "第三方网易云音乐桌面客户端",
-    "categories": [
-      "AudioVideo",
-      "Audio",
-      "Player"
-    ],
-    "webview": false
+  "windows": {
+    "comment": "面向老旧核显与低内存电脑的轻量网易云音乐客户端"
   }
 }

@@ -1,75 +1,39 @@
 package app
 
-import (
-	"time"
+import "github.com/egoist/mygo/ui"
 
-	"github.com/egoist/mygo/ui"
-)
-
-// Skeletons stand in for what is loading: gray blocks in its shape, which
-// it takes the place of without moving anything, and over them a lighter
-// band sweeping, across all the blocks of a view in step.
+// Skeletons stand in for what is loading: still gray blocks in its shape,
+// which it takes the place of without moving anything.
 
 // shimmer is how the blocks of a skeleton look.
 type shimmer struct {
-	base, sheen ui.Color
-	span        float32 // the width the band crosses: the window's
-	still       bool    // the desktop asks for less motion: no band
+	base ui.Color
 }
-
-const (
-	shimmerPeriod = 1600 * time.Millisecond
-	shimmerSweep  = 1100 * time.Millisecond // of the period, the band crossing; then it rests
-	shimmerBand   = 260                     // DIPs
-)
 
 // pageShimmer is the shimmer of the pages, on their background.
 func (a *app) pageShimmer(c *ui.Context) shimmer {
-	a.sawSkeleton()
-	s := shimmer{base: ui.RGBA(0, 0, 0, 0.06), sheen: ui.RGBA(0, 0, 0, 0.022)}
+	s := shimmer{base: ui.RGBA(0, 0, 0, 0.06)}
 	if a.pal.dark {
-		s.base, s.sheen = white.Alpha(0.07), white.Alpha(0.13)
+		s.base = white.Alpha(0.07)
 	}
 	return s.in(c)
 }
 
 // npShimmer is the shimmer over the now playing view's backdrop.
 func npShimmer(c *ui.Context) shimmer {
-	return shimmer{base: white.Alpha(0.1), sheen: white.Alpha(0.2)}.in(c)
+	return shimmer{base: white.Alpha(0.1)}.in(c)
 }
 
 func (s shimmer) in(c *ui.Context) shimmer {
-	s.span, _ = c.Size()
-	s.still = c.Preferences().ReduceMotion
 	return s
 }
 
 // paint fills r, its corners rounded by radius, as a block of the skeleton.
 func (s shimmer) paint(p *ui.Painter, r ui.Rect, radius float32) {
-	if s.still || r.W <= 0 {
-		p.Fill(r, s.base, radius)
+	if r.W <= 0 {
 		return
 	}
-	at := time.Duration(p.Now().UnixNano() % int64(shimmerPeriod))
-	if at >= shimmerSweep {
-		p.Fill(r, s.base, radius)
-		p.After(shimmerPeriod - at)
-		return
-	}
-	p.AnimationFrameRate(60)
-	t := float32(at) / float32(shimmerSweep)
-	x := -shimmerBand/2 + t*(s.span+shimmerBand)
-	if x+shimmerBand/2 < r.X || x-shimmerBand/2 > r.X+r.W {
-		p.Fill(r, s.base, radius)
-		return
-	}
-	// The band's place along the block, which it may lie partly beyond.
-	along := func(x float32) float32 { return (x - r.X) / r.W }
-	p.FillGradient(r, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-		{Color: s.base, At: along(x - shimmerBand/2)},
-		{Color: s.sheen, At: along(x)},
-		{Color: s.base, At: along(x + shimmerBand/2)},
-	}}, radius)
+	p.Fill(r, s.base, radius)
 }
 
 // bone is a block of the skeleton, as big as it is laid out.
@@ -162,10 +126,6 @@ func (a *app) trackSkeleton(c *ui.Context, s shimmer, covers bool, header func(c
 	top, bottom := a.insets(c)
 	a.underTop, a.underBottom = false, true
 	sk := ui.Column(c.Key("skeleton")).Grow(1).Padding(top+pageGap, pagePad-12, bottom+32, pagePad-12)
-	if a.motion != motionOff {
-		// It fades as the content comes in over it, rather than go at once.
-		sk.Transition(ui.ElementTransition{Animation: &motionLeave, Exit: &ui.Motion{}})
-	}
 	sk.Children(func() {
 		a.startMark(c)
 		header(c)
@@ -194,16 +154,8 @@ func (a *app) trackSkeleton(c *ui.Context, s shimmer, covers bool, header func(c
 // playlistHeaderSkeleton is playlistHeader while the playlist loads.
 func (a *app) playlistHeaderSkeleton(c *ui.Context, s shimmer) {
 	head := ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 68, 0)
-	url := a.heldCover()
 	head.Children(func() {
-		// The card opened gave its cover: it needs no skeleton.
-		if url != "" {
-			cover := ui.Box(c).Size(212, 212).Radius(14).Shadow(0, 18, 40, -10, a.pal.cardShade).AlignSelf(ui.Start)
-			a.landCover(c, cover)
-			cover.Children(func() { a.pageCover(c, url) })
-		} else {
-			s.bone(c, 14).Size(212, 212)
-		}
+		s.bone(c, 14).Size(212, 212)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
 			s.text(c, 12, 1.3).Width(36)
 			s.text(c, 30, 1.2).WidthPercent(48)

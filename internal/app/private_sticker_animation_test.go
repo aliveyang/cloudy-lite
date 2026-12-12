@@ -79,7 +79,6 @@ func TestPrivateStickerArtworkOnLoad(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			a := newTestApp()
-			a.motion = motionFull
 			posted := make(chan func(), 1)
 			a.art = newArtCache(func(fn func()) { posted <- fn })
 			a.pal.hover = ui.RGB(200, 200, 200)
@@ -87,7 +86,7 @@ func TestPrivateStickerArtworkOnLoad(t *testing.T) {
 			show := true
 			tt := ui.NewTester(func(c *ui.Context) {
 				if show {
-					a.privateStickerImage(c, sticker, 42, animate)
+					a.privateStickerImage(c, sticker, 42)
 				}
 			}, 80, 80)
 			tt.Frame()
@@ -98,22 +97,23 @@ func TestPrivateStickerArtworkOnLoad(t *testing.T) {
 			case <-time.After(2 * time.Second):
 				t.Fatal("artwork did not finish loading")
 			}
-			art, _ := a.privateStickerArtwork(sticker, animate)
+			art, _ := a.privateStickerArtwork(sticker)
 			if bitmap(art) == nil {
 				t.Fatal("artwork did not decode")
 			}
 			tt.Frame()
-			if tt.FramePending() != animate {
-				t.Fatalf("unexpected fade after load, history = %t", animate)
+			if tt.FramePending() {
+				t.Fatal("Lite showed the sticker with a fade")
 			}
 			room, ok := tt.Find("表情：样本")
 			if !hadPlaceholder || !ok || before != room || room.W != 42 || room.H != 42 {
 				t.Fatalf("artwork changed bounds from %v to %v", before, room)
 			}
 			if animate {
-				tt.Advance(artFade.Duration / 2)
-				if art.sticker == nil || art.sticker.started.IsZero() {
-					t.Fatal("the animated sticker did not draw during the fade")
+				tt.Advance(16 * time.Millisecond)
+				tt.Frame()
+				if art.sticker != nil {
+					t.Fatal("Lite started an animated sticker")
 				}
 			} else if got := tt.Image().RGBAAt(int(room.X+room.W/2), int(room.Y+room.H/2)); got != (color.RGBA{R: 255, A: 255}) {
 				t.Fatalf("the first ready frame did not paint the thumbnail: %v", got)
@@ -141,6 +141,7 @@ func TestPrivateStickerArtworkOnLoad(t *testing.T) {
 
 // The same WebP plays in history while its picker tile keeps the first frame.
 func TestPrivateStickerPlayback(t *testing.T) {
+	t.Skip("Lite shows the first sticker frame only")
 	data, err := os.ReadFile("testdata/sticker-motion.webp")
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +178,6 @@ func TestPrivateStickerPlayback(t *testing.T) {
 	if err := tt.Click("网易云表情"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Advance(motionPane.Duration)
 	tt.Frame()
 	tile, ok := tt.Find("发送表情：动态样本")
 	if !ok || tile.W != 52 {

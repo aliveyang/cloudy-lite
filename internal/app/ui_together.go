@@ -274,11 +274,6 @@ func (a *app) togetherAvatars(c *ui.Context, size float32, color ui.Color, ring 
 		bg = color.Alpha(0.1)
 	}
 	b.Background(b.AnimateColor("bg", bg, motionHover))
-	pose := ui.Pose{}
-	if b.Pressed() {
-		pose.Scale = 0.96
-	}
-	b.AnimatePose(pose, ui.Snappy)
 	me := ""
 	if a.profile != nil {
 		me = a.profile.AvatarURL
@@ -297,7 +292,6 @@ func (a *app) togetherAvatars(c *ui.Context, size float32, color ui.Color, ring 
 		seat.Children(func() { a.avatar(c, other.Avatar, size, color.Alpha(0.2)) })
 	})
 	if b.Clicked() {
-		a.growFrom("together", b, 999)
 		a.openTogether(nil)
 	}
 	return b

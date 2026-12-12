@@ -71,7 +71,6 @@ func TestPrivateInboxConcurrencyAndYield(t *testing.T) {
 // Unread stays inside the DM panel, and opening an unread chat clears only that conversation.
 func TestPrivateUnreadNavigation(t *testing.T) {
 	a, _ := privateTestApp(t)
-	a.settings.Motion = "off"
 	a.dm.chats[90002].unread, a.dm.chats[90003].unread = 2, 108
 	tt := ui.NewTester(a.view, 1180, 780)
 	tt.Frame()
@@ -115,7 +114,6 @@ func TestPrivateUnreadFrames(t *testing.T) {
 	}
 	for _, dark := range []bool{false, true} {
 		a, _ := privateTestApp(t)
-		a.settings.Motion = "off"
 		a.dm.chats[90002].unread, a.dm.chats[90003].unread = 2, 108
 		tt := ui.NewTester(a.view, 1180, 780)
 		tt.SetDark(dark)
@@ -685,179 +683,6 @@ func TestPrivateOutgoingDistinctSnapshots(t *testing.T) {
 }
 
 // Both sides enter once on first visibility, including new IDs inside a scrolled viewport.
-func TestPrivateIncomingUI(t *testing.T) {
-	a, _ := privateTestApp(t)
-	a.settings.Motion = "full"
-	a.openPrivateMessages(nil)
-	defer a.stopPrivateInbox()
-	a.selectPrivateChat(a.dm.contacts[0].User)
-	chat := a.dm.chats[90002]
-	chat.loading, a.dm.loading = false, false
-	for i := range 60 {
-		chat.messages = append(chat.messages, netease.PrivateMessage{ID: int64(i + 1), Time: 1000 + int64(i), From: chat.user, Raw: fmt.Sprintf(`{"msg":"合成历史 %02d"}`, i)})
-	}
-	tt := ui.NewTester(a.view, 1180, 780)
-	tt.Frame()
-	privateShowContents(tt)
-	tt.Advance(time.Second)
-	newMessage := netease.PrivateMessage{ID: 100, Time: 2000, From: chat.user, Raw: `{"msg":"合成自然来信"}`}
-	in := a.dm.inbox
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: 90002, after: 1059}, netease.PrivateConversationPage{}, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{newMessage}}, nil, time.Now())
-	entrance := chat.arriving[privateMessageID(newMessage)]
-	if entrance == nil || !entrance.at.IsZero() || chat.unread != 0 || a.toast != "" {
-		t.Fatal("active reader was notified or incoming entrance was not prepared")
-	}
-	tt.Frame()
-	if _, visible := tt.Find("合成自然来信"); !visible {
-		t.Fatal("merged tail did not construct its new row on the next frame")
-	}
-	tt.Advance(80 * time.Millisecond)
-	if entrance.at.IsZero() || entrance.done || !tt.FramePending() {
-		t.Fatal("incoming entrance did not run on visible frames")
-	}
-	tt.Advance(time.Second)
-	if !entrance.done || len(chat.arriving) != 0 {
-		t.Fatal("incoming entrance did not settle")
-	}
-	privateReadMessage(tt, chat, 20)
-	anchor, ok := tt.Find("合成历史 20")
-	if !ok || chat.history.AtEnd() {
-		t.Fatal("could not establish middle reading anchor")
-	}
-	// These are new IDs, but their server times place them inside the
-	// current viewport, rather than after the cached tail.
-	synced := netease.PrivateMessage{ID: 101, Time: 1021, From: netease.MessageUser{UserID: a.profile.UserID}, Raw: `{"msg":"合成跨端同步"}`}
-	second := netease.PrivateMessage{ID: 102, Time: 1022, From: chat.user, Raw: `{"msg":"合成对方同步"}`}
-	syncedPage := netease.PrivateHistoryPage{Items: []netease.PrivateMessage{synced, second}}
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: 90002, after: 2000}, netease.PrivateConversationPage{}, syncedPage, nil, time.Now())
-	own := chat.arriving[privateMessageID(synced)]
-	other := chat.arriving[privateMessageID(second)]
-	if own == nil || other == nil || !own.at.IsZero() || chat.unread != 0 {
-		t.Fatal("visible arrivals were missed, alerted or started before layout")
-	}
-	tt.Frame()
-	for _, label := range []string{"合成跨端同步", "合成对方同步"} {
-		if r, ok := tt.Find(label); !ok || r.H == 0 {
-			t.Fatalf("new row never reached the scrolled viewport: %s", label)
-		}
-	}
-	tt.Advance(280 * time.Millisecond)
-	if own.at.IsZero() || own.done || other.at.IsZero() || other.done || chat.history.AtEnd() {
-		t.Fatal("new bubbles did not enter inside the scrolled viewport")
-	}
-	tt.Advance(privateBubbleDuration)
-	a.updatePrivateHistory(90002, 0, syncedPage, true, -1)
-	if !own.done || !other.done || len(chat.arriving) != 0 {
-		t.Fatal("duplicate history replayed an entrance")
-	}
-	newMessage.ID, newMessage.Time = 104, 2003
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: 90002, after: 2000}, netease.PrivateConversationPage{}, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{newMessage}}, nil, time.Now())
-	waiting := chat.arriving[privateMessageID(newMessage)]
-	tt.Frame()
-	if current, ok := tt.Find("合成历史 20"); !ok || current != anchor || chat.unread != 1 || chat.history.AtEnd() || waiting == nil || !waiting.at.IsZero() {
-		t.Fatal("incoming history pulled the middle reader or lost unread")
-	}
-	if err := tt.Click("有新消息"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Advance(time.Second)
-	if !chat.history.AtEnd() || chat.unread != 0 || !waiting.done {
-		t.Fatal("unread action did not reveal the pending arrival at the tail")
-	}
-	older := synced
-	older.ID, older.Time = 103, 999
-	a.updatePrivateHistory(90002, 1000, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{older}}, true, -1)
-	if len(chat.arriving) != 0 {
-		t.Fatal("paging older history started a live entrance")
-	}
-	otherChat := a.dm.chats[90003]
-	a.selectPrivateChat(otherChat.user)
-	otherChat.loaded = false
-	a.updatePrivateHistory(90003, 0, syncedPage, true, -1)
-	if len(otherChat.arriving) != 0 {
-		t.Fatal("the first history was animated as a live sync")
-	}
-	a.selectPrivateChat(chat.user)
-	synced.ID, synced.Time = 105, 2004
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, 90002, chat.gen, 0, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{synced}}, nil)
-	if len(chat.arriving) != 0 {
-		t.Fatal("history loaded on conversation switch started a live entrance")
-	}
-	a.closePrivateMessages()
-	tt.Frame()
-	a.openPrivateMessages(nil)
-	tt.Frame()
-	privateShowContents(tt)
-	tt.Advance(time.Second)
-	// An opening refresh may return after the pane is already fully visible.
-	synced.ID, synced.Time = 106, 2005
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, 90002, chat.gen, 0, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{synced}}, nil)
-	if len(chat.arriving) != 0 {
-		t.Fatal("opening history was animated as a live sync")
-	}
-}
-
-// Delaying construction must not consume the entrance; each successive send has its own visible clock and confirmation never replays it.
-func TestPrivateOutgoingFirstVisible(t *testing.T) {
-	a, backend := privateTestApp(t)
-	a.openPrivateMessages(nil)
-	a.selectPrivateChat(a.dm.contacts[0].User)
-	chat := a.dm.chats[90002]
-	chat.loading, a.dm.loading = false, false
-	tt := ui.NewTester(a.view, 1180, 780)
-	tt.Frame()
-	privateShowContents(tt)
-	tt.Advance(time.Second)
-	for i := range 3 {
-		chat.draft = fmt.Sprintf("合成连续发送 %d", i)
-		clickClock := tt.Now().Add(-2 * time.Second)
-		a.sendPrivateMessage(clickClock)
-		select {
-		case <-backend.sent:
-		case <-time.After(3 * time.Second):
-			t.Fatal("no synthetic send")
-		}
-		out := chat.activeOutgoing
-		tt.Frame()
-		tt.Advance(40 * time.Millisecond)
-		if out.entrance.at.Before(tt.Now().Add(-80*time.Millisecond)) || out.entrance.done || !tt.FramePending() {
-			t.Fatal("delayed first paint consumed the local entrance")
-		}
-		tt.Advance(privateBubbleDuration)
-		if !out.entrance.done {
-			t.Fatal("local entrance did not settle")
-		}
-		started := out.entrance.at
-		a.privateSendAnswered(a.accountGen, a.dm.epoch, 90002, out.key, context.DeadlineExceeded)
-		chat.loading = false
-		confirmed := out.message
-		confirmed.ID = int64(100 + i)
-		page := netease.PrivateHistoryPage{Items: []netease.PrivateMessage{confirmed}}
-		if i == 2 {
-			// A visual pair without a unique confirmation still occupies only
-			// one local row. A second same-text server ID stands on its own.
-			synced := confirmed
-			synced.ID, synced.Time = 200, synced.Time+1
-			page.Items = append(page.Items, synced)
-			a.updatePrivateHistory(90002, 0, page, true, -1)
-			if chat.arriving[privateMessageID(confirmed)] != nil || chat.arriving[privateMessageID(synced)] == nil || out.confirmed != nil {
-				t.Fatal("visual echo replayed or hid the independent same-text sync")
-			}
-			break
-		}
-		a.updatePrivateHistory(90002, 0, page, true, -1)
-		if len(chat.arriving) != 0 {
-			t.Fatal("confirmed local echo was scheduled for a second entrance")
-		}
-		tt.Frame()
-		tt.Advance(time.Second)
-		if out.confirmed == nil || out.entrance.at != started || !out.entrance.done {
-			t.Fatal("authoritative confirmation replayed or replaced the settled bubble")
-		}
-	}
-}
-
 type pagedPrivateHistoryBackend struct {
 	*fakePrivateMessages
 	onHistory func(ctx context.Context, id, before int64) (netease.PrivateHistoryPage, error)
@@ -1148,7 +973,6 @@ func TestPrivateInboxMultiPageCatchUp(t *testing.T) {
 // chat/contact models; fallback text belongs only in the UI.
 func TestPrivatePlaceholderDoesNotOverwriteNickname(t *testing.T) {
 	a, _ := privateTestApp(t)
-	a.settings.Motion = "off"
 	known := netease.MessageUser{UserID: 90002, Nickname: "真实昵称", AvatarURL: "real-avatar"}
 	a.dm.contacts = []netease.PrivateConversation{{User: known, Summary: "旧消息", Time: 1000}}
 	delete(a.dm.chats, known.UserID)
@@ -1220,7 +1044,6 @@ func (b *gapReadHistoryBackend) Read(_ context.Context, id int64) error {
 // resume paging cleanly, reject stale snapshots after reading, and guard cold stale tails.
 func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	a, fake := privateTestApp(t)
-	a.settings.Motion = "off"
 	user := a.dm.contacts[0].User
 	makeMsg := func(id, at int64, text string) netease.PrivateMessage {
 		return netease.PrivateMessage{ID: id, Time: at, From: user, Raw: fmt.Sprintf(`{"msg":%q}`, text)}

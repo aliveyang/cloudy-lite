@@ -80,7 +80,7 @@ func (a *app) openSettingsAt(category settingsCategory) {
 
 // changed applies the settings everywhere and keeps them.
 func (a *app) changed() {
-	a.settings.save()
+	a.saveSettingsSoon()
 	// Every window, the floating ones too, from their next frame.
 	if a.win != nil {
 		// The theme source reaches the app's loop, which a view built in a

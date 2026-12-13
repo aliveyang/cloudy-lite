@@ -174,6 +174,37 @@ func TestQuietCheckWaitsGap(t *testing.T) {
 	}
 }
 
+// A song change in the tray asks for a release once skipping stops; shown,
+// the quiet check already looks.
+func TestTraySongReleaseWaitsForTray(t *testing.T) {
+	a := newTestApp()
+	a.releaseTraySong()
+	if a.mem.pending {
+		t.Fatal("a shown window's song change asked for a tray release")
+	}
+	a.mem.trayHidden = true
+	a.releaseTraySong()
+	if !a.mem.pending || a.mem.worth != eventWorth {
+		t.Fatalf("tray release pending %v worth %d, want %d", a.mem.pending, a.mem.worth, eventWorth)
+	}
+	a.mem.trayHidden = false
+	a.releaseDue()
+	if a.mem.count != 0 || a.mem.pending {
+		t.Fatal("a tray release ran after the window was shown")
+	}
+}
+
+// A release already queued when the window hid is not postponed or made
+// tray-only by a song change.
+func TestTraySongReleaseKeepsQueuedRelease(t *testing.T) {
+	a := newTestApp()
+	a.releaseHidden(true)
+	a.releaseTraySong()
+	if !a.mem.pending || a.mem.worth != 0 || a.mem.trayOnly {
+		t.Fatalf("queued release became pending=%v worth=%d trayOnly=%v", a.mem.pending, a.mem.worth, a.mem.trayOnly)
+	}
+}
+
 // Hidden to the tray, pages but the one showing, what loads and the liked
 // songs go, and so do searches but the one showing.
 func TestReleaseHiddenTrimsPagesHard(t *testing.T) {

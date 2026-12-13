@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/audio"
@@ -1435,9 +1436,11 @@ func frameSize(b []byte) int {
 // chunk playing.
 
 const (
-	fftSize       = 1024
-	Bands         = 24
-	spectrumSlots = 512 // ~5.5 s at 96 kHz, ~11.9 s at 44.1 kHz (~56 KB fixed)
+	fftSize        = 1024
+	Bands          = 24
+	spectrumSlots  = 512 // ~5.5 s at 96 kHz, ~11.9 s at 44.1 kHz (~56 KB fixed)
+	spectrumOn     = 2 * time.Second
+	spectrumAlways = int64(1<<63 - 1)
 )
 
 type spectrumSlot struct {
@@ -1454,6 +1457,7 @@ type spectrum struct {
 	accAt  int64     // its first frame
 	edges  [Bands + 1]int
 	fft    []complex128
+	until  atomic.Int64
 }
 
 func newSpectrum(rate int, _ int64) *spectrum {
@@ -1480,7 +1484,7 @@ func newSpectrum(rate int, _ int64) *spectrum {
 // feed takes stereo samples decoded from frame at, unless the stream
 // measures no spectrum.
 func (s *spectrum) feed(at int64, stereo []float32) {
-	if s == nil {
+	if s == nil || time.Now().UnixNano() >= s.until.Load() {
 		return
 	}
 	if s.accAt < 0 || at != s.accAt+int64(len(s.acc)) {
@@ -1535,6 +1539,10 @@ func (s *spectrum) analyze(chunk int64) {
 
 // at returns the bands of frame, or false if not measured.
 func (s *spectrum) at(frame int64) ([Bands]float32, bool) {
+	if s == nil {
+		return [Bands]float32{}, false
+	}
+	s.until.Store(time.Now().Add(spectrumOn).UnixNano())
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	c := frame / fftSize

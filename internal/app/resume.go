@@ -2,9 +2,11 @@ package app
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -27,12 +29,23 @@ type listSpot struct {
 
 // resumeState is what the app knows of where playlists were left.
 type resumeState struct {
-	spots  map[int64]listSpot // by playlist
-	from   int64              // the playlist the queue plays, or 0
-	songs  map[int64]bool     // that playlist's songs, by ID
-	gen    int                // the player's queue generation from was found for
-	saved  string             // resume.json as last kept
-	loaded bool
+	spots    map[int64]listSpot // by playlist
+	from     int64              // the playlist the queue plays, or 0
+	songs    map[int64]bool     // that playlist's songs, by ID
+	gen      int                // the player's queue generation from was found for
+	queueGen uint64             // the queue's generation it was found for
+	saved    string             // resume.json as last kept
+	loaded   bool
+}
+
+// resumeSaves keeps resume.json's writes in order while marshalling and
+// writing them off the main thread.
+type resumeSaves struct {
+	mu      sync.Mutex
+	writeMu sync.Mutex
+	wg      sync.WaitGroup
+	gen     uint64
+	written uint64
 }
 
 // resumeSource identifies the playlist and its original songs, excluding
@@ -87,18 +100,38 @@ func (a *app) loadResume() {
 	if f.Spots != nil {
 		r.spots = f.Spots
 	}
-	r.saved = string(b)
+	a.setResumeSaved(string(b))
+}
+
+func (a *app) resumeSaved() string {
+	if a.resumes == nil {
+		return a.resume.saved
+	}
+	a.resumes.mu.Lock()
+	defer a.resumes.mu.Unlock()
+	return a.resume.saved
+}
+
+func (a *app) setResumeSaved(s string) {
+	if a.resumes == nil {
+		a.resume.saved = s
+		return
+	}
+	a.resumes.mu.Lock()
+	a.resume.saved = s
+	a.resumes.mu.Unlock()
 }
 
 // saveResume keeps the places, if they changed, the oldest dropped.
 func (a *app) saveResume() {
+	a.waitResumeSaves()
 	r := &a.resume
 	if !r.loaded {
 		return
 	}
 	pruneSpots(r.spots, time.Now())
 	b, err := json.Marshal(resumeFile{Spots: r.spots})
-	if err != nil || string(b) == r.saved {
+	if err != nil || string(b) == a.resumeSaved() {
 		return
 	}
 	path, err := resumePath()
@@ -106,7 +139,64 @@ func (a *app) saveResume() {
 		return
 	}
 	if writeFileAtomic(path, b, 0o600) == nil {
-		r.saved = string(b)
+		a.setResumeSaved(string(b))
+	}
+}
+
+// saveResumeAsync drops the places too old on the main thread, then
+// marshals and writes the rest off it. The latest save to start wins.
+func (a *app) saveResumeAsync() {
+	if a.resumes == nil {
+		a.saveResume()
+		return
+	}
+	r := &a.resume
+	if !r.loaded {
+		return
+	}
+	pruneSpots(r.spots, time.Now())
+	spots := maps.Clone(r.spots)
+	path, err := resumePath()
+	if err != nil {
+		return
+	}
+	a.resumes.mu.Lock()
+	a.resumes.gen++
+	gen := a.resumes.gen
+	a.resumes.wg.Add(1)
+	a.resumes.mu.Unlock()
+	go func() {
+		defer a.resumes.wg.Done()
+		b, err := json.Marshal(resumeFile{Spots: spots})
+		if err != nil {
+			return
+		}
+		a.resumes.writeMu.Lock()
+		defer a.resumes.writeMu.Unlock()
+		a.resumes.mu.Lock()
+		if gen < a.resumes.written {
+			a.resumes.mu.Unlock()
+			return
+		}
+		if string(b) == a.resume.saved {
+			a.resumes.written = gen
+			a.resumes.mu.Unlock()
+			return
+		}
+		a.resumes.mu.Unlock()
+		if writeFileAtomic(path, b, 0o600) != nil {
+			return
+		}
+		a.resumes.mu.Lock()
+		a.resumes.written = gen
+		a.resume.saved = string(b)
+		a.resumes.mu.Unlock()
+	}()
+}
+
+func (a *app) waitResumeSaves() {
+	if a.resumes != nil {
+		a.resumes.wg.Wait()
 	}
 }
 
@@ -142,8 +232,10 @@ func (a *app) followResume() {
 		r.from, r.songs = 0, nil
 		return
 	}
-	if gen := a.pl.RadioGeneration(); gen != r.gen {
+	gen, queueGen := a.pl.RadioGeneration(), a.pl.QueueGeneration()
+	if gen != r.gen || queueGen != r.queueGen {
 		r.gen = gen
+		r.queueGen = queueGen
 		a.findResumeList()
 	}
 	a.noteSpot()

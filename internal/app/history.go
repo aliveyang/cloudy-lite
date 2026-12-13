@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -118,10 +119,7 @@ var (
 
 // saveHistory writes the songs played, off the main thread.
 func (a *app) saveHistory() {
-	b, err := json.Marshal(a.recent.played)
-	if err != nil {
-		return
-	}
+	played := slices.Clone(a.recent.played)
 	path, err := historyPath()
 	if err != nil {
 		return
@@ -132,6 +130,10 @@ func (a *app) saveHistory() {
 		w.Lock()
 		defer w.Unlock()
 		if gen <= w.last {
+			return
+		}
+		b, err := json.Marshal(played)
+		if err != nil {
 			return
 		}
 		if writeFileAtomic(path, b, 0o600) == nil {

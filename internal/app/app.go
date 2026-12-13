@@ -2,6 +2,7 @@ package app
 
 import (
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -195,6 +196,12 @@ type app struct {
 	npOpen     bool       // Now Playing as it last showed: open or not
 	mem        memRelease // memory given back when the app is quiet (releaseSoon)
 	npPane     int        // paneLyrics, paneQueue, paneProgram or paneWiki
+	// postQ holds the functions goroutines post for the main thread. They
+	// run in batches so results arriving together draw one frame.
+	postQ         *postQueue
+	saves         *sessionSaves
+	resumes       *resumeSaves
+	settingsSaves *settingsSaves
 	// npComments is whether the comments are out, in their drawer at
 	// the right of Now Playing (ui_comment_drawer.go).
 	npComments   bool
@@ -315,17 +322,58 @@ type app struct {
 	progressGen   int           // drops a tick overtaken by another
 }
 
-// post runs fn on the main thread and redraws both windows. Without a
-// window, as in tests, it drops fn.
+// postBatchDelay is how long functions posted together wait to run as one
+// frame: long enough to gather a burst of completions, shorter than a frame
+// at 60 a second.
+const postBatchDelay = 16 * time.Millisecond
+
+// postQueue is the batch goroutines post for the main thread.
+type postQueue struct {
+	mu        sync.Mutex
+	fns       []func()
+	scheduled bool
+}
+
+// post runs fn on the main thread with the other functions posted around
+// the same time, then syncs the taskbar and redraws the windows once.
+// Without a window, as in tests, it drops fn.
+//
+// A post is not ordered against a direct mygo.RunOnMain call: code that
+// needs one to happen before the other must not mix them.
 func (a *app) post(fn func()) {
-	if a.win == nil {
+	if a.win == nil || a.postQ == nil {
 		return
 	}
-	a.win.Update(func() {
+	q := a.postQ
+	q.mu.Lock()
+	q.fns = append(q.fns, fn)
+	if !q.scheduled {
+		q.scheduled = true
+		time.AfterFunc(postBatchDelay, func() { mygo.RunOnMain(a.flushPosts) })
+	}
+	q.mu.Unlock()
+}
+
+// flushPosts runs the functions posted since the last batch on the main
+// thread, then draws once for all of them.
+func (a *app) flushPosts() {
+	q := a.postQ
+	if q == nil {
+		return
+	}
+	q.mu.Lock()
+	fns := q.fns
+	q.fns = nil
+	q.scheduled = false
+	q.mu.Unlock()
+	if len(fns) == 0 {
+		return
+	}
+	for _, fn := range fns {
 		fn()
-		a.syncThumbs()
-		a.redraw()
-	})
+	}
+	a.syncThumbs()
+	a.redraw()
 }
 
 // postQuiet returns a post that runs fn on the main thread but redraws
@@ -349,10 +397,10 @@ func (a *app) redraw() {
 	if a.trayPopup != nil {
 		a.trayPopup.Invalidate()
 	}
-	if a.win != nil {
+	if a.win != nil && a.win.IsVisible() {
 		a.win.Invalidate()
 	}
-	if a.deskWin != nil {
+	if a.deskWin != nil && a.deskWin.IsVisible() {
 		a.deskWin.Invalidate()
 	}
 }
@@ -382,19 +430,23 @@ func Run() error {
 		return err
 	}
 	a := &app{
-		playlists:  map[int64]*netease.Playlist{},
-		loadingPl:  map[int64]bool{},
-		plErr:      map[int64]string{},
-		artists:    map[int64]*artistData{},
-		albums:     map[int64]*albumData{},
-		users:      map[int64]*userData{},
-		podcasts:   map[int64]*podcastData{},
-		podcastTab: &podcastTab{},
-		searches:   map[route]*searchData{},
-		lyricAt:    -1,
-		queueAt:    -1,
-		cacheUsed:  -1,
-		otherUsed:  -1,
+		playlists:     map[int64]*netease.Playlist{},
+		loadingPl:     map[int64]bool{},
+		plErr:         map[int64]string{},
+		postQ:         &postQueue{},
+		saves:         &sessionSaves{},
+		resumes:       &resumeSaves{},
+		settingsSaves: &settingsSaves{},
+		artists:       map[int64]*artistData{},
+		albums:        map[int64]*albumData{},
+		users:         map[int64]*userData{},
+		podcasts:      map[int64]*podcastData{},
+		podcastTab:    &podcastTab{},
+		searches:      map[route]*searchData{},
+		lyricAt:       -1,
+		queueAt:       -1,
+		cacheUsed:     -1,
+		otherUsed:     -1,
 	}
 	// One Cloudy at a time: launched again, it shows the window of the one
 	// running, from the tray too, and goes. An update starts the new
@@ -465,6 +517,7 @@ func Run() error {
 			a.scrobbleStarted()
 			a.wakeDeskWatch()
 			a.wakeQuiet()
+			a.releaseTraySong()
 			// 暂停后的桌面歌词已停止定时刷新，恢复播放时需唤醒其他窗口。
 			a.redraw()
 		}
@@ -514,6 +567,7 @@ func Run() error {
 			a.wakeQuiet()
 			a.art.setHidden(false)
 			a.syncDock()
+			a.redraw()
 		})
 		a.win.OnHide(func() {
 			a.syncDock()
@@ -533,6 +587,7 @@ func Run() error {
 		a.win.OnRestore(func() {
 			a.mem.trayHidden = false
 			a.wakeQuiet()
+			a.redraw()
 		})
 		a.listenForDrops()
 		a.watchQuiet()
@@ -578,10 +633,11 @@ func Run() error {
 	})
 	keep := func() {
 		a.settings.Volume = a.volume
-		a.settings.save()
+		a.flushSettingsSave()
 		a.saveSession()
 	}
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+		a.flushPosts()
 		a.stopProgress()
 		a.stopAutomation()
 		// Out of full screen before the window's state is kept, or the

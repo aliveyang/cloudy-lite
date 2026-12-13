@@ -1,6 +1,7 @@
 package app
 
 import (
+	"log"
 	"runtime/debug"
 	"runtime/metrics"
 	"time"
@@ -23,6 +24,9 @@ const (
 	// hiddenDelay is how long after the window hides or minimizes: past
 	// the two seconds after which its renderer frees its frame.
 	hiddenDelay = 2500 * time.Millisecond
+	// trayReleaseDelay is how long after a song changes in the tray before
+	// the memory it left goes back, past any skips that follow.
+	trayReleaseDelay = 5 * time.Second
 	// blurDelay is how long after the window loses the focus to another.
 	blurDelay = 3 * time.Second
 	// pageDelay is how long after the last change of page, browsing having
@@ -53,6 +57,7 @@ type memRelease struct {
 	quietGen   int         // drops a quiet tick overtaken by another
 	hushed     bool        // hidden to the tray: no look until shown
 	trayHidden bool
+	trayOnly   bool // the release on its way is only for a hidden tray
 }
 
 // releaseSoon gives back the memory of a view just gone, once
@@ -60,12 +65,23 @@ type memRelease struct {
 // main thread, as all of these.
 func (a *app) releaseSoon() { a.releaseAfter(releaseDelay, 0) }
 
+// releaseTraySong gives back the memory a song change left in the tray,
+// once the listener has stopped skipping. Shown, quietCheck already looks.
+func (a *app) releaseTraySong() {
+	if !a.mem.trayHidden || a.mem.pending {
+		return
+	}
+	a.releaseAfter(trayReleaseDelay, eventWorth)
+	a.mem.trayOnly = true
+}
+
 // releaseAfter gives back the memory the app no longer uses, once d
 // passes with no other release asked for, if at least worth bytes of it
 // would go (any for 0) and, unless worth is 0, eventGap passed since it
 // last went back.
 func (a *app) releaseAfter(d time.Duration, worth uint64) {
 	m := &a.mem
+	m.trayOnly = false
 	if m.pending {
 		m.worth = min(m.worth, worth)
 	} else {
@@ -89,6 +105,11 @@ func (a *app) releaseDue() {
 		return
 	}
 	m.pending = false
+	if m.trayOnly && !a.mem.trayHidden {
+		m.trayOnly = false
+		return
+	}
+	m.trayOnly = false
 	if m.worth > 0 && (time.Since(m.last) < eventGap || reclaimable() < m.worth) {
 		return
 	}
@@ -206,7 +227,13 @@ func (a *app) freeOSMemory() {
 	a.mem.count++
 	// Off the main thread: collecting takes a few milliseconds that the
 	// window's frames need not wait for.
-	go debug.FreeOSMemory()
+	go func() {
+		start := time.Now()
+		debug.FreeOSMemory()
+		if d := time.Since(start); d > 50*time.Millisecond {
+			log.Printf("memory: FreeOSMemory took %v", d)
+		}
+	}()
 }
 
 // reclaimable is how many bytes of the heap a collection would free and

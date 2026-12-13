@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"netease-music-mygo/internal/netease"
 )
 
 // Sampling a translucent cover must give the same colors with or without
@@ -89,7 +91,11 @@ func TestAnimatedWebPCover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bmp, img, err := decodeArt(b)
+	bmp, err := decodeBitmap(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := decodeImage(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,6 +104,24 @@ func TestAnimatedWebPCover(t *testing.T) {
 	}
 	if w, h := bmp.Size(); w != 24 || h != 24 {
 		t.Errorf("bitmap is %d×%d, want 24×24", w, h)
+	}
+}
+
+// A large cover that is still loading shows the cached small copy instead
+// of a blank box, keeping the first frame's upload small.
+func TestCoverBitmapUsesCachedSmallFallback(t *testing.T) {
+	a := newTestApp()
+	url := "https://example.com/cover.jpg"
+	small := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	a.art.art[netease.Sized(url, 96)] = &artwork{bmp: small, size: 1}
+	a.art.art[netease.Sized(url, 400)] = &artwork{size: 1}
+	var got *ui.Bitmap
+	tt := ui.NewTester(func(c *ui.Context) {
+		got = a.coverBitmap(ui.Box(c), true, url, 400, 96)
+	}, 100, 100)
+	tt.Frame()
+	if got != small {
+		t.Fatal("a loading large cover did not fall back to the cached small one")
 	}
 }
 

@@ -30,6 +30,30 @@ func playOrder(p *Player) []int64 {
 	return out
 }
 
+// Changes to the queue or its order move its generation, so the app need
+// not compare the whole queue to know it changed.
+func TestQueueGenerationCountsChanges(t *testing.T) {
+	p := queued(0, 1, 2, 3)
+	gen := p.QueueGeneration()
+	if p.AddToQueue([]netease.Track{{ID: 4}}) != 1 || p.QueueGeneration() == gen {
+		t.Fatal("adding a track did not move the queue generation")
+	}
+	gen = p.QueueGeneration()
+	if !p.RemoveAt(2) || p.QueueGeneration() == gen {
+		t.Fatal("removing a track did not move the queue generation")
+	}
+	gen = p.QueueGeneration()
+	p.Reorder([]int{0}, 2)
+	if p.QueueGeneration() == gen {
+		t.Fatal("reordering did not move the queue generation")
+	}
+	gen = p.QueueGeneration()
+	p.ToggleShuffle()
+	if p.QueueGeneration() == gen {
+		t.Fatal("shuffling did not move the queue generation")
+	}
+}
+
 // Songs asked to play next go right after the one playing, in their order;
 // one already queued moves there rather than playing twice.
 func TestPlayNext(t *testing.T) {

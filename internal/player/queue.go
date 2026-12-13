@@ -59,6 +59,7 @@ func (p *Player) placeNext(tracks []netease.Track) int {
 		return 0
 	}
 	p.order = slices.Insert(p.order, p.at+1, picked...)
+	p.queueGen++
 	return placed
 }
 
@@ -122,6 +123,7 @@ func (p *Player) RemoveAt(pos int) bool {
 	if pos < p.at {
 		p.at--
 	}
+	p.queueGen++
 	p.refill()
 	p.sync()
 	return true
@@ -163,6 +165,7 @@ func (p *Player) Reorder(rows []int, to int) {
 	if cur >= 0 {
 		p.at = slices.Index(p.order, cur)
 	}
+	p.queueGen++
 	p.refill()
 	p.sync()
 }
@@ -175,11 +178,13 @@ func (p *Player) ClearUpcoming() {
 	}
 	if p.track == nil || p.at < 0 || p.at >= len(p.order) {
 		p.queue, p.order, p.at = nil, nil, -1
+		p.queueGen++
 		p.sync()
 		return
 	}
 	p.queue = []netease.Track{p.queue[p.order[p.at]]}
 	p.order, p.at = []int{0}, 0
+	p.queueGen++
 	p.sync()
 }
 
@@ -195,6 +200,7 @@ func (p *Player) Clear() {
 	p.tellListened(false)
 	p.stop()
 	p.queue, p.order, p.at = nil, nil, -1
+	p.queueGen++
 	p.track, p.playing, p.err, p.awaiting = nil, false, "", false
 	p.lyrics, p.lyricsLoaded = nil, false
 	p.cover, p.coverOf = nil, 0

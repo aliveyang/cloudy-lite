@@ -73,6 +73,7 @@ func TestSpectrumFixedMemoryRingBuffer(t *testing.T) {
 	runtime.GC()
 	runtime.ReadMemStats(&before)
 	s := newSpectrum(96000, 96000*7200)
+	s.until.Store(spectrumAlways)
 	runtime.ReadMemStats(&after)
 	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 256<<10 {
 		t.Fatalf("newSpectrum allocated %d bytes for a 2h 96kHz track, want <= 256 KB", allocated)
@@ -95,4 +96,25 @@ func TestSpectrumFixedMemoryRingBuffer(t *testing.T) {
 		t.Fatal("recent chunk missed spectrum ring buffer")
 	}
 	runtime.KeepAlive(s)
+}
+
+// A playing stream measures no spectrum until something asks for it, and
+// then only for a short window after the query.
+func TestSpectrumMeasuresOnlyAfterAsked(t *testing.T) {
+	s := newSpectrum(44100, 0)
+	buf := make([]float32, fftSize*2)
+	for i := range buf {
+		buf[i] = 0.5
+	}
+	s.feed(0, buf)
+	if len(s.acc) != 0 || s.slots[0].chunk != -1 {
+		t.Fatal("measured a spectrum before it was asked for")
+	}
+	if _, ok := s.at(0); ok {
+		t.Fatal("a disabled spectrum returned a band")
+	}
+	s.feed(0, buf)
+	if _, ok := s.at(0); !ok {
+		t.Fatal("a queried spectrum did not measure the next chunk")
+	}
 }

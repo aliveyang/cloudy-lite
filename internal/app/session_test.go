@@ -56,6 +56,52 @@ func TestSessionRestsWhilePaused(t *testing.T) {
 	}
 }
 
+// The periodic save marshals and writes off the main thread, and the last
+// save to start is the one left on disk.
+func TestSessionAsyncSaveKeepsLatest(t *testing.T) {
+	isolateSessionPath(t)
+	a := newTestApp()
+	a.pl.Cue([]netease.Track{{ID: -1, Name: "第一首", Duration: 200000}})
+	a.saveSessionAsync()
+	a.pl.Cue([]netease.Track{{ID: -2, Name: "第二首", Duration: 200000}})
+	a.saveSessionAsync()
+	a.waitSessionSaves()
+
+	b := newTestApp()
+	b.restoreSession()
+	if cur := b.pl.Current(); cur == nil || cur.ID != -2 {
+		t.Fatalf("restored %v, want the latest queued song", cur)
+	}
+}
+
+// Saving an unchanged session again leaves the file alone, while a real
+// change still writes through.
+func TestSessionAsyncSaveSkipsUnchanged(t *testing.T) {
+	path := isolateSessionPath(t)
+	a := newTestApp()
+	a.pl.Cue([]netease.Track{{ID: -1, Name: "第一首", Duration: 200000}})
+	a.saveSessionAsync()
+	a.waitSessionSaves()
+
+	if err := os.WriteFile(path, []byte("sentinel"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.saveSessionAsync()
+	a.waitSessionSaves()
+	if b, err := os.ReadFile(path); err != nil || string(b) != "sentinel" {
+		t.Fatalf("unchanged session rewrote %q: %v", b, err)
+	}
+
+	a.pl.Cue([]netease.Track{{ID: -2, Name: "第二首", Duration: 200000}})
+	a.saveSessionAsync()
+	a.waitSessionSaves()
+	b := newTestApp()
+	b.restoreSession()
+	if cur := b.pl.Current(); cur == nil || cur.ID != -2 {
+		t.Fatalf("restored %v, want the changed queue", cur)
+	}
+}
+
 // Clearing the queue immediately removes the saved session on disk so a
 // restart stays empty, while normal save/restore and re-queueing still work.
 // Previously saveSession returned early when the player had no current song,

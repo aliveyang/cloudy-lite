@@ -118,7 +118,9 @@ func (a *app) autoApply(fx player.Effects, note string) {
 	fx.On = true
 	a.auto.fx, a.auto.note, a.auto.listen = &fx, note, time.Time{}
 	a.pl.GlideEffects(a.currentEffects())
-	a.redraw()
+	if a.autoEffectsShown() {
+		a.redraw()
+	}
 }
 
 // autoListen, for a song NetEase says nothing of, listens to its first
@@ -313,10 +315,11 @@ func moodForSound(heard []float32) *mood {
 func (a *app) autoStartListening(note string) {
 	a.auto.listen, a.auto.note, a.auto.heard = time.Now(), note, nil
 	song := a.auto.song
+	post := a.postQuiet(a.autoEffectsShown)
 	var tick func()
 	tick = func() {
 		time.AfterFunc(250*time.Millisecond, func() {
-			a.post(func() {
+			post(func() {
 				if a.auto.song != song || a.auto.listen.IsZero() || !a.autoOn() {
 					return
 				}
@@ -326,5 +329,12 @@ func (a *app) autoStartListening(note string) {
 		})
 	}
 	tick()
-	a.redraw()
+	if a.autoEffectsShown() {
+		a.redraw()
+	}
+}
+
+// autoEffectsShown reports whether a pane shows what the effects choose.
+func (a *app) autoEffectsShown() bool {
+	return a.effects.open || a.settingsView.open
 }

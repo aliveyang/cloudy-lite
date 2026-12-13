@@ -238,7 +238,11 @@ func (a *app) coverBox(c *ui.Context, key any, url string, px int, size, radius 
 		c = c.Key(key)
 	}
 	box := ui.Box(c).Size(size, size).Radius(radius).Center()
-	bmp := a.coverBitmap(box, key != nil, url, px, 0)
+	fallbackPx := 0
+	if px > 96 {
+		fallbackPx = 96
+	}
+	bmp := a.coverBitmap(box, key != nil, url, px, fallbackPx)
 	in := artIn(box, bmp)
 	if in < 1 {
 		box.Background(p.hover)

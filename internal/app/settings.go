@@ -3,8 +3,12 @@ package app
 import (
 	"encoding/json"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -284,9 +288,84 @@ func loadSettingsFrom(path string) settings {
 	return s
 }
 
+// settingsSaves debounces and serializes the settings writes that changes
+// make, so a burst of toggles writes once and never on the main thread.
+type settingsSaves struct {
+	mu    sync.Mutex
+	timer *time.Timer
+	wg    sync.WaitGroup
+}
+
+// settingsWrite orders one settings file's writes: the latest save to
+// start wins, whether synchronous or in the background.
+type settingsWrite struct {
+	mu      sync.Mutex
+	writeMu sync.Mutex
+	gen     uint64
+	written uint64
+}
+
+// settingsWrites keeps the write order of each settings file apart.
+var settingsWrites struct {
+	mu    sync.Mutex
+	paths map[string]*settingsWrite
+}
+
+func settingsWriteFor(path string) *settingsWrite {
+	settingsWrites.mu.Lock()
+	defer settingsWrites.mu.Unlock()
+	if settingsWrites.paths == nil {
+		settingsWrites.paths = map[string]*settingsWrite{}
+	}
+	w := settingsWrites.paths[path]
+	if w == nil {
+		w = &settingsWrite{}
+		settingsWrites.paths[path] = w
+	}
+	return w
+}
+
+func nextSettingsGen(path string) uint64 {
+	w := settingsWriteFor(path)
+	w.mu.Lock()
+	w.gen++
+	gen := w.gen
+	w.mu.Unlock()
+	return gen
+}
+
+// clone copies the parts of the settings a save reads, so that a later
+// change on the main thread cannot race it.
+func (s settings) clone() settings {
+	s.DeckOrder = slices.Clone(s.DeckOrder)
+	s.DeckOff = slices.Clone(s.DeckOff)
+	s.Shortcuts = maps.Clone(s.Shortcuts)
+	s.LyricShift = maps.Clone(s.LyricShift)
+	s.SideOrder = slices.Clone(s.SideOrder)
+	s.SideHidden = slices.Clone(s.SideHidden)
+	s.SideFolded = slices.Clone(s.SideFolded)
+	s.HomeOrder = slices.Clone(s.HomeOrder)
+	s.HomeHidden = slices.Clone(s.HomeHidden)
+	s.LocalFolders = slices.Clone(s.LocalFolders)
+	s.SearchHistory = slices.Clone(s.SearchHistory)
+	if s.SidebarPlaylistOrder != nil {
+		order := make(map[int64][]int64, len(s.SidebarPlaylistOrder))
+		for id, rows := range s.SidebarPlaylistOrder {
+			order[id] = slices.Clone(rows)
+		}
+		s.SidebarPlaylistOrder = order
+	}
+	return s
+}
+
 // save keeps the settings where they were loaded from; defaults that were
 // never loaded, as in tests, are not saved.
 func (s settings) save() error {
+	gen := nextSettingsGen(s.path)
+	return s.saveGen(gen)
+}
+
+func (s settings) saveGen(gen uint64) error {
 	path := s.path
 	if path == "" {
 		return s.pathErr
@@ -295,11 +374,89 @@ func (s settings) save() error {
 	if err != nil {
 		return err
 	}
+	w := settingsWriteFor(path)
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	w.mu.Lock()
+	if gen < w.written {
+		w.mu.Unlock()
+		return nil
+	}
+	w.mu.Unlock()
 	if err := writeFileAtomic(path, b, 0o600); err != nil {
 		log.Println("settings:", err)
 		return err
 	}
+	w.mu.Lock()
+	w.written = gen
+	w.mu.Unlock()
 	return nil
+}
+
+// saveSettingsSoon keeps the settings once changes stop for a moment.
+func (a *app) saveSettingsSoon() {
+	if a.settings.path == "" {
+		return
+	}
+	if a.settingsSaves == nil {
+		if err := a.settings.save(); err != nil {
+			log.Println("settings:", err)
+		}
+		return
+	}
+	a.settingsSaves.mu.Lock()
+	if a.settingsSaves.timer != nil {
+		a.settingsSaves.timer.Stop()
+	}
+	a.settingsSaves.timer = time.AfterFunc(250*time.Millisecond, func() {
+		mygo.RunOnMain(a.saveSettingsNow)
+	})
+	a.settingsSaves.mu.Unlock()
+}
+
+// saveSettingsNow snapshots and writes the settings without blocking the
+// main thread on the file.
+func (a *app) saveSettingsNow() {
+	if a.settingsSaves == nil {
+		return
+	}
+	a.settingsSaves.mu.Lock()
+	a.settingsSaves.timer = nil
+	a.settingsSaves.wg.Add(1)
+	s := a.settings.clone()
+	a.settingsSaves.mu.Unlock()
+	gen := nextSettingsGen(s.path)
+	go func() {
+		defer a.settingsSaves.wg.Done()
+		if err := s.saveGen(gen); err != nil {
+			log.Println("settings:", err)
+		}
+	}()
+}
+
+// flushSettingsSave writes the latest settings and waits for the writes to
+// finish, as the app quits.
+func (a *app) flushSettingsSave() {
+	if a.settingsSaves == nil {
+		if a.settings.path != "" {
+			if err := a.settings.save(); err != nil {
+				log.Println("settings:", err)
+			}
+		}
+		return
+	}
+	a.settingsSaves.mu.Lock()
+	if a.settingsSaves.timer != nil {
+		a.settingsSaves.timer.Stop()
+		a.settingsSaves.timer = nil
+	}
+	a.settingsSaves.mu.Unlock()
+	a.settingsSaves.wg.Wait()
+	if a.settings.path != "" {
+		if err := a.settings.save(); err != nil {
+			log.Println("settings:", err)
+		}
+	}
 }
 
 // applyAppearance makes the windows light, dark, or follow the system.

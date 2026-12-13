@@ -2,8 +2,11 @@ package app
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -29,20 +32,57 @@ type playbackSession struct {
 	Playlist *resumeSource `json:"playlist,omitempty"`
 }
 
+// sessionSaves keeps the song queue's writes in order while marshalling and
+// writing off the main thread. The latest save to start wins.
+type sessionSaves struct {
+	mu      sync.Mutex
+	writeMu sync.Mutex
+	wg      sync.WaitGroup
+	gen     uint64
+	written uint64
+}
+
+func (a *app) sessionSaved() string {
+	if a.saves == nil {
+		return a.savedSession
+	}
+	a.saves.mu.Lock()
+	defer a.saves.mu.Unlock()
+	return a.savedSession
+}
+
+func (a *app) setSessionSaved(s string) {
+	if a.saves == nil {
+		a.savedSession = s
+		return
+	}
+	a.saves.mu.Lock()
+	a.savedSession = s
+	a.saves.mu.Unlock()
+}
+
+func (a *app) waitSessionSaves() {
+	if a.saves != nil {
+		a.saves.wg.Wait()
+	}
+	a.waitResumeSaves()
+}
+
 // saveSession keeps where playback is, if it moved on since last kept,
 // and drops the kept file once the queue is emptied.
 func (a *app) saveSession() {
+	a.waitSessionSaves()
 	a.followResume()
 	a.saveResume()
 	s, ok := a.pl.Session()
 	if !ok {
-		if len(a.pl.Queue()) == 0 && a.savedSession != "" {
+		if len(a.pl.Queue()) == 0 && a.sessionSaved() != "" {
 			path, err := sessionPath()
 			if err != nil {
 				return
 			}
 			if err := os.Remove(path); err == nil || os.IsNotExist(err) {
-				a.savedSession = ""
+				a.setSessionSaved("")
 			}
 		}
 		return
@@ -52,7 +92,7 @@ func (a *app) saveSession() {
 		snapshot.Playlist = &resumeSource{ID: r.from, Songs: r.songs}
 	}
 	b, err := json.Marshal(snapshot)
-	if err != nil || string(b) == a.savedSession {
+	if err != nil || string(b) == a.sessionSaved() {
 		return
 	}
 	path, err := sessionPath()
@@ -60,8 +100,69 @@ func (a *app) saveSession() {
 		return
 	}
 	if writeFileAtomic(path, b, 0o600) == nil {
-		a.savedSession = string(b)
+		a.setSessionSaved(string(b))
 	}
+}
+
+// saveSessionAsync keeps the session without marshalling or writing it on
+// the main thread: a copy of the queue and its source is taken here, and
+// the latest save to start wins if several are on their way.
+func (a *app) saveSessionAsync() {
+	if a.saves == nil {
+		a.saveSession()
+		return
+	}
+	a.followResume()
+	a.saveResumeAsync()
+	s, ok := a.pl.Session()
+	if !ok {
+		if len(a.pl.Queue()) == 0 && a.sessionSaved() != "" {
+			a.saveSession()
+		}
+		return
+	}
+	s.Queue = slices.Clone(s.Queue)
+	s.Order = slices.Clone(s.Order)
+	snapshot := playbackSession{Session: s}
+	if r := &a.resume; s.Radio == "" && r.from > 0 && r.gen == a.pl.RadioGeneration() {
+		snapshot.Playlist = &resumeSource{ID: r.from, Songs: maps.Clone(r.songs)}
+	}
+	path, err := sessionPath()
+	if err != nil {
+		return
+	}
+	a.saves.mu.Lock()
+	a.saves.gen++
+	gen := a.saves.gen
+	a.saves.wg.Add(1)
+	a.saves.mu.Unlock()
+	go func() {
+		defer a.saves.wg.Done()
+		b, err := json.Marshal(snapshot)
+		if err != nil {
+			return
+		}
+		a.saves.writeMu.Lock()
+		defer a.saves.writeMu.Unlock()
+		a.saves.mu.Lock()
+		if gen < a.saves.written {
+			a.saves.mu.Unlock()
+			return
+		}
+		if string(b) == a.savedSession {
+			a.saves.written = gen
+			a.saves.mu.Unlock()
+			return
+		}
+		a.saves.mu.Unlock()
+		if writeFileAtomic(path, b, 0o600) != nil {
+			return
+		}
+		a.saves.mu.Lock()
+		a.saves.written = gen
+		a.savedSession = string(b)
+		a.saves.mu.Unlock()
+	}()
 }
 
 // sessionEvery is how long after playback changed, and how often as it
@@ -81,7 +182,7 @@ func (a *app) keepSession() {
 	a.sessionDue = true
 	sessionAfter(sessionEvery, func() {
 		a.sessionDue = false
-		a.saveSession()
+		a.saveSessionAsync()
 		if a.pl.Playing() {
 			a.keepSession()
 		}
@@ -120,6 +221,7 @@ func (a *app) restoreSession() {
 	a.loadResume()
 	r := &a.resume
 	r.from, r.songs, r.gen = 0, nil, a.pl.RadioGeneration()
+	r.queueGen = a.pl.QueueGeneration()
 	if p := s.Playlist; s.Radio == "" && p != nil && p.ID > 0 && len(p.Songs) > 0 {
 		r.from, r.songs = p.ID, p.Songs
 	}

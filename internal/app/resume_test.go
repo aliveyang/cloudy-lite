@@ -159,9 +159,41 @@ func TestSessionRestoresPlaylistMembership(t *testing.T) {
 
 	b := newTestApp()
 	b.restoreSession()
+	if b.resume.queueGen != b.pl.QueueGeneration() {
+		t.Fatal("a restored queue is not the generation its source was found for")
+	}
 	b.saveSession()
 	if cur := b.pl.Current(); cur == nil || cur.ID != extra.ID || b.resume.from != pl.ID || b.resume.spots[pl.ID] != spot || spot.Song != x.ID {
 		t.Fatalf("track %v, source %d, spot %+v, want extra track in playlist %d and %+v", cur, b.resume.from, b.resume.spots[pl.ID], pl.ID, spot)
+	}
+}
+
+// Saving unchanged resume spots again leaves the file alone, while a real
+// move still writes through.
+func TestResumeAsyncSaveSkipsUnchanged(t *testing.T) {
+	path := isolateResumePath(t)
+	a := newTestApp()
+	a.loadResume()
+	a.resume.spots[1] = listSpot{Song: 10, At: 1000, When: time.Now().Unix()}
+	a.saveResumeAsync()
+	a.waitResumeSaves()
+
+	if err := os.WriteFile(path, []byte("sentinel"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.saveResumeAsync()
+	a.waitResumeSaves()
+	if b, err := os.ReadFile(path); err != nil || string(b) != "sentinel" {
+		t.Fatalf("unchanged spots rewrote %q: %v", b, err)
+	}
+
+	a.resume.spots[1] = listSpot{Song: 10, At: 2000, When: time.Now().Unix()}
+	a.saveResumeAsync()
+	a.waitResumeSaves()
+	var f resumeFile
+	b, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(b, &f) != nil || f.Spots[1].At != 2000 {
+		t.Fatalf("changed spot not written: %s %v", b, err)
 	}
 }
 

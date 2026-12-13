@@ -76,12 +76,13 @@ type Player struct {
 	fx        atomic.Pointer[Effects] // the effects, which every track's sound goes through
 	fxGlide   atomic.Bool             // the effects asked for glide to what they are
 
-	queue   []netease.Track
-	order   []int // the queue's indices in play order: shuffled or not
-	at      int   // where in order the current track is, -1 for none
-	shuffle bool
-	repeat  RepeatMode
-	volume  float64
+	queue    []netease.Track
+	order    []int  // the queue's indices in play order: shuffled or not
+	at       int    // where in order the current track is, -1 for none
+	queueGen uint64 // counts changes to the queue or its order
+	shuffle  bool
+	repeat   RepeatMode
+	volume   float64
 
 	// A radio goes on with the tracks its feed gives, as the queue nears
 	// its end, for as long as nothing else is played.
@@ -341,6 +342,7 @@ func (p *Player) playQueue(tracks []netease.Track, start int, from time.Duration
 	start = min(max(start, 0), len(tracks)-1)
 	p.queue = append([]netease.Track(nil), tracks...)
 	p.order = make([]int, len(p.queue))
+	p.queueGen++
 	for i := range p.order {
 		p.order[i] = i
 	}
@@ -390,6 +392,7 @@ func (p *Player) RadioFrom(name string, tracks []netease.Track, feed func(got fu
 		return
 	}
 	p.queue, p.order, p.at = []netease.Track{*p.track}, []int{0}, 0
+	p.queueGen++
 	p.appendTracks(tracks)
 	p.AttachRadio(name, feed)
 }
@@ -417,6 +420,7 @@ func (p *Player) EndRadio() {
 			kept[i] = p.queue[k]
 		}
 		p.queue, p.order = kept, make([]int, len(kept))
+		p.queueGen++
 		for i := range p.order {
 			p.order[i] = i
 		}
@@ -483,12 +487,17 @@ func (p *Player) appendTracks(tracks []netease.Track) {
 	for _, t := range p.queue {
 		in[t.ID] = true
 	}
+	grew := false
 	for _, t := range tracks {
 		if !in[t.ID] {
 			in[t.ID] = true
 			p.order = append(p.order, len(p.queue))
 			p.queue = append(p.queue, t)
+			grew = true
 		}
+	}
+	if grew {
+		p.queueGen++
 	}
 }
 
@@ -517,6 +526,7 @@ func (p *Player) ToggleShuffle() {
 		}
 		p.at = cur
 	}
+	p.queueGen++
 }
 
 func (p *Player) CycleRepeat() { p.repeat = (p.repeat + 1) % 3 }
@@ -526,6 +536,9 @@ func (p *Player) Current() *netease.Track { return p.track }
 
 // Queue returns the tracks queued, in the order they were given.
 func (p *Player) Queue() []netease.Track { return p.queue }
+
+// QueueGeneration counts changes to the queue or its play order.
+func (p *Player) QueueGeneration() uint64 { return p.queueGen }
 
 // Playing reports what the listener wants: false while paused.
 func (p *Player) Playing() bool { return p.playing }
@@ -985,6 +998,9 @@ func (p *Player) Levels() ([Bands]float32, bool) {
 		return [Bands]float32{}, false
 	}
 	_, spec := p.stream.source()
+	if spec == nil {
+		return [Bands]float32{}, false
+	}
 	frame := int64(p.Position().Seconds() * float64(p.stream.SampleRate()))
 	return spec.at(frame)
 }
@@ -1437,6 +1453,7 @@ func (p *Player) Restore(s Session) bool {
 	}
 	p.endRadio()
 	p.queue, p.order = s.Queue, s.Order
+	p.queueGen++
 	p.shuffle, p.repeat = s.Shuffle, s.Repeat%3
 	p.normalizeMode()
 	p.loadSkipping(s.At, 0, false, time.Duration(s.Position)*time.Millisecond, 1)

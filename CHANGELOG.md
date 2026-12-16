@@ -1,5 +1,14 @@
 # 更新日志
 
+## 1.6.0-lite.4
+
+这次更新正式新增 Linux（amd64 / arm64）轻量发布包，并为 Linux 补齐低开销的全格式 32-bit 浮点解码支持。
+
+- 新增 Linux 轻量构建与打包配置（`.deb` 与 `.tar.gz`），显式关闭 `webview` 剔除 WebKitGTK 依赖，仅保留 GTK3、OpenGL（`libepoxy`）与 PulseAudio/ALSA 轻量运行依赖，并加入防回退静态守卫
+- Linux 新增按需单线程 FFmpeg 流式解码器，支持 AAC / M4A / ALAC、OGG / Opus、APE / WavPack 与 WMA，保留原始采样率并输出 32-bit 浮点立体声；播放 MP3 / FLAC / WAV / AIFF / DSD 时继续使用纯 Go 内置解码器，零额外开销
+- 设置页补充思源黑体、思源宋体与文泉驿微米黑等常见 Linux 中文字体预设，仅展示本机已安装字体
+- CI 测试与发布流水线接入 Linux 交叉检查与双架构产物发布
+
 ## 1.6.0-lite.3
 
 这次更新集中处理托盘后台播放的内存占用，以及切歌、调整设置时的界面卡顿。

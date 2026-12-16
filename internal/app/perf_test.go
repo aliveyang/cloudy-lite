@@ -87,6 +87,9 @@ func TestLiteIdentityIsIsolated(t *testing.T) {
 		Slug       string `json:"slug"`
 		Identifier string `json:"identifier"`
 		Updates    any    `json:"updates"`
+		Linux      struct {
+			WebView *bool `json:"webview"`
+		} `json:"linux"`
 	}
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		t.Fatal(err)
@@ -99,6 +102,9 @@ func TestLiteIdentityIsIsolated(t *testing.T) {
 	}
 	if cfg.Updates != nil {
 		t.Error("mygo.json still has an updates section")
+	}
+	if cfg.Linux.WebView == nil || *cfg.Linux.WebView {
+		t.Error("mygo.json linux.webview must be explicitly false to avoid WebKitGTK dependency")
 	}
 }
 

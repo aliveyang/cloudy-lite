@@ -1,6 +1,6 @@
-# Pushing a tag such as v1.0.0 builds the Windows installers and uploads them
-# to a draft release of the tag, which is published by hand. Cloudy Lite has
-# no updater and no preview channel: this is a manual Windows release only.
+# Pushing a tag such as v1.0.0 builds the Windows and Linux packages and
+# uploads them to a draft release of the tag, which is published by hand.
+# Cloudy Lite has no updater and no preview channel: manual releases only.
 name: Release
 
 on:
@@ -47,6 +47,7 @@ jobs:
       matrix:
         include:
           - { name: Windows, os: ubuntu-latest, platform: "windows/amd64,windows/arm64" }
+          - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -71,7 +72,8 @@ jobs:
       # feeds.
       - name: Build
         run: go tool mygo build -platform "${{ matrix.platform }}"
-      - name: Upload the installers
+      - name: Upload the Windows installers
+        if: matrix.name == 'Windows'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -81,7 +83,8 @@ jobs:
       # Installers are named Cloudy-Lite-<version>-<arch>-<os>...: GitHub lists a
       # release's files by name, ignoring case, and the architecture first
       # (amd64, arm64) puts both installers first, ahead of any build files.
-      - name: Name the installers
+      - name: Name the Windows installers
+        if: matrix.name == 'Windows'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -97,3 +100,22 @@ jobs:
             gh release delete-asset "$GITHUB_REF_NAME" "$to" --repo "$GITHUB_REPOSITORY" --yes || true
             gh api -X PATCH "$url" -f name="$to" > /dev/null
           done
+      - name: Upload the Linux packages
+        if: matrix.name == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          out="$RUNNER_TEMP/linux-assets"
+          mkdir -p "$out"
+          for arch in amd64 arm64; do
+            deb_files=("build/linux-${arch}"/cloudy-lite_*_"${arch}".deb)
+            test "${#deb_files[@]}" -eq 1
+            cp "${deb_files[0]}" "$out/Cloudy-Lite-${version}-${arch}-linux.deb"
+            cp "build/linux-${arch}/cloudy-lite-${version}-linux-${arch}.tar.gz" \
+              "$out/Cloudy-Lite-${version}-${arch}-linux.tar.gz"
+          done
+          gh release upload "$GITHUB_REF_NAME" \
+            "$out"/Cloudy-Lite-*-linux.* \
+            --repo "$GITHUB_REPOSITORY" --clobber

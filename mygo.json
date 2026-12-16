@@ -10,5 +10,12 @@
   ],
   "windows": {
     "comment": "面向老旧核显与低内存电脑的轻量网易云音乐客户端"
+  },
+  "linux": {
+    "comment": "面向老旧核显与低内存电脑的轻量网易云音乐客户端",
+    "categories": ["AudioVideo", "Audio", "Player"],
+    "webview": false,
+    "command": "cloudy-lite",
+    "depends": ["libepoxy0", "libpulse0 | libasound2 | libasound2t64"]
   }
 }

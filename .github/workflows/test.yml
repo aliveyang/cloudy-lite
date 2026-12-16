@@ -1,6 +1,8 @@
-# Cloudy Lite ships on Windows only: every push and pull request is gofmt'd,
-# vetted and tested there. internal/app, most of the suite's time, runs in
-# shards side by side. The "test" job is the result of all the others.
+# Cloudy Lite ships on Windows and Linux: every push and pull request is
+# gofmt'd, vetted and tested. internal/app, most of the suite's time, runs in
+# shards side by side on Windows, while Linux verifies cross-platform build,
+# non-UI packages, and Lite performance guardrails. The "test" job is the
+# result of all the others.
 name: Test
 
 on:
@@ -66,8 +68,27 @@ jobs:
       - name: go test internal/app
         run: go run ./scripts/testshard -n ${{ strategy.job-total }} -i ${{ matrix.shard }} -times
 
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: go vet & build (linux)
+        run: |
+          go vet ./internal/... ./scripts/...
+          go build -o /dev/null .
+      - name: go test non-UI packages (linux)
+        run: go test $(go list ./internal/... ./scripts/... | grep -v '/internal/app$')
+      - name: go test Lite guardrails & platform helpers (linux)
+        run: go test ./internal/app -run 'TestLite|TestFontFamilyOfUnknownFont|TestCustomFonts|TestSystemName'
+
   test:
-    needs: [check, app]
+    needs: [check, linux, app]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -616,6 +616,19 @@ func (d *download) errSnapshot() error {
 	return d.err
 }
 
+// readyFile returns the path of the complete file backing d, when it is all
+// on disk already: local files and finished downloads can be read directly
+// without copying through a pipe.
+func (d *download) readyFile() (string, bool) {
+	d = d.root()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.done || d.err != nil || d.file == nil {
+		return "", false
+	}
+	return d.file.Name(), true
+}
+
 // toMemory moves the song into memory from a file that takes no more, as
 // on a full disk: it plays on, but is not kept.
 func (d *download) toMemory() error {

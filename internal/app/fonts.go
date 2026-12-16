@@ -49,14 +49,18 @@ func importedFamily(file string) string {
 	return "Cloudy Imported " + strings.TrimSuffix(file, filepath.Ext(file))
 }
 
-// uiFonts are the fonts on offer, the default first. Those in the system
-// are the ones Windows comes with in Chinese.
+// uiFonts are the fonts on offer, the default first. System fonts are
+// filtered at runtime to those installed on this machine (fontChoices).
 var uiFonts = []uiFont{
 	{id: "", label: "默认"},
 	{id: "yahei", label: "微软雅黑", family: "Microsoft YaHei UI"},
 	{id: "dengxian", label: "等线", family: "DengXian"},
 	{id: "simhei", label: "黑体", family: "SimHei"},
+	{id: "noto-sans-cjk", label: "思源黑体", family: "Noto Sans CJK SC"},
+	{id: "source-han-sans", label: "思源黑体 (Adobe)", family: "Source Han Sans SC"},
 	{id: "noto-serif", label: "思源宋体", family: "Noto Serif SC"},
+	{id: "noto-serif-cjk", label: "思源宋体 (CJK)", family: "Noto Serif CJK SC"},
+	{id: "wqy-microhei", label: "文泉驿微米黑", family: "WenQuanYi Micro Hei"},
 	{id: "simsun", label: "宋体", family: "SimSun"},
 	{id: "wenkai", label: "霞鹜文楷", family: "LXGW WenKai", files: []string{"LXGWWenKai-Regular.ttf", "LXGWWenKai-Medium.ttf"}},
 	{id: "kaiti", label: "楷体", family: "KaiTi"},

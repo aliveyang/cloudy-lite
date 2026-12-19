@@ -2,6 +2,7 @@ package app
 
 import (
 	"math"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -140,14 +141,11 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 		if !a.npFull {
 			strip.DragWindow()
 		}
-		strip.Children(func() {
-			reveal(ui.Box(c.Key("close-reveal")), pointerIn).Children(func() {
-				if iconButton(c.Key("close"), iconDown, 22, white.Alpha(0.7), "关闭").Clicked() {
-					a.nowPlaying = false
-				}
-			})
-		})
-		a.fullScreenButton(c, pointerIn)
+		groupClose := runtime.GOOS == "linux"
+		if !groupClose {
+			strip.Children(func() { a.npCloseButton(c, pointerIn) })
+		}
+		a.npTopButtons(c, pointerIn, groupClose)
 		if a.npPortraitView(w, h) {
 			// Tall, the cover and the controls go over the lyrics (#74).
 			tabs := npTabsRow(c, w)

@@ -286,3 +286,97 @@ func TestOtherAudioSettingsUIAndTooltip(t *testing.T) {
 		t.Fatal("expected ducked volume tooltip on player bar")
 	}
 }
+
+func TestOtherAudioLinuxPactlParser(t *testing.T) {
+	infoOut := "Server Name: PulseAudio (on PipeWire 1.2.0)\nDefault Sink: alsa_output.pci.analog\n"
+	sinksOut := "42\talsa_output.pci.analog\tPipeWire\ts32le 2ch 48000Hz\tRUNNING\n45\tbluez_output.headset\tPipeWire\ts16le 2ch 48000Hz\tIDLE\n"
+
+	defSink := parsePactlDefaultSink(infoOut)
+	if defSink != "alsa_output.pci.analog" {
+		t.Fatalf("default sink = %q", defSink)
+	}
+	sinks := parsePactlShortSinks(sinksOut)
+	if idx := resolvePactlSinkIndex("", defSink, sinks); idx != "42" {
+		t.Fatalf("resolved default sink = %q, want 42", idx)
+	}
+	if idx := resolvePactlSinkIndex("bluez_output.headset", defSink, sinks); idx != "45" {
+		t.Fatalf("resolved chosen sink = %q, want 45", idx)
+	}
+
+	const sample = `Sink Input #10
+	Sink: 42
+	Corked: no
+	Mute: no
+	Volume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB
+	Properties:
+		application.name = "Cloudy Lite"
+		application.process.id = "1000"
+
+Sink Input #11
+	Sink: 42
+	Corked: yes
+	Mute: no
+	Volume: front-left: 65536 / 100% / 0.00 dB
+	Properties:
+		application.name = "Firefox"
+		application.process.id = "2000"
+
+Sink Input #12
+	Sink: 42
+	Corked: no
+	Mute: no
+	Volume: front-left: 65536 / 100% / 0.00 dB
+	Properties:
+		application.name = "notify-osd"
+		application.process.id = "2001"
+		media.role = "event"
+
+Sink Input #13
+	Sink: 45
+	Corked: no
+	Mute: no
+	Volume: front-left: 65536 / 100% / 0.00 dB
+	Properties:
+		application.name = "VLC"
+		application.process.id = "2002"
+`
+	inputs := parsePactlSinkInputs(sample)
+	if len(inputs) != 4 {
+		t.Fatalf("parsed %d inputs, want 4", len(inputs))
+	}
+	// On sink 42: #10 is selfPID, #11 is corked, #12 is event notification, #13 is on sink 45 -> none playing.
+	if hasOtherLinuxAudio(inputs, 1000, "42") {
+		t.Fatal("expected no other audio on sink 42")
+	}
+	// On sink 45: VLC (#13) is actively playing.
+	if !hasOtherLinuxAudio(inputs, 1000, "45") {
+		t.Fatal("expected other audio on sink 45")
+	}
+
+	// Uncorked but 0% volume or muted should be ignored.
+	const silent = `Sink Input #20
+	Sink: 42
+	Corked: no
+	Mute: no
+	Volume: front-left: 0 /   0% / -inf dB,   front-right: 0 /   0% / -inf dB
+	Properties:
+		application.process.id = "3000"
+
+Sink Input #21
+	Sink: 42
+	Corked: no
+	Mute: yes
+	Volume: front-left: 65536 / 100% / 0.00 dB
+	Properties:
+		application.process.id = "3001"
+`
+	if hasOtherLinuxAudio(parsePactlSinkInputs(silent), 1000, "42") {
+		t.Fatal("expected 0% volume and muted sink-inputs to be ignored")
+	}
+
+	if !isRelevantPactlEvent("Event 'change' on sink-input #73") ||
+		!isRelevantPactlEvent("Event 'change' on server #0") ||
+		isRelevantPactlEvent("Event 'change' on client #12") {
+		t.Fatal("unexpected event filter result")
+	}
+}

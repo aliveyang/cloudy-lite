@@ -216,8 +216,8 @@ func oaSessionCreated(this *oaCallbackObj, _ uintptr) uintptr {
 	return hresultOK
 }
 
-func oaSessionNoop3(_, _, _ uintptr) uintptr        { return hresultOK }
-func oaSessionNoop5(_, _, _, _, _ uintptr) uintptr  { return hresultOK }
+func oaSessionNoop3(_, _, _ uintptr) uintptr       { return hresultOK }
+func oaSessionNoop5(_, _, _, _, _ uintptr) uintptr { return hresultOK }
 
 func oaSessionVolumeChanged(this *oaCallbackObj, _, _, _ uintptr) uintptr {
 	if m := lookupOAMonitor(this); m != nil {

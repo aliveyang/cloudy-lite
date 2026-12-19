@@ -200,15 +200,15 @@ type app struct {
 	npPane     int        // paneLyrics, paneQueue, paneProgram or paneWiki
 	// postQ holds the functions goroutines post for the main thread. They
 	// run in batches so results arriving together draw one frame.
-	postQ         *postQueue
-	live          bool // true once the app is running with a live main loop (even while NewWindow builds frame 1)
-	saves         *sessionSaves
-	resumes       *resumeSaves
-	settingsSaves *settingsSaves
+	postQ          *postQueue
+	live           bool // true once the app is running with a live main loop (even while NewWindow builds frame 1)
+	saves          *sessionSaves
+	resumes        *resumeSaves
+	settingsSaves  *settingsSaves
 	cacheSaves     *startupCacheSaves
 	bootPerf       *bootTrace
-	bootFromCache bool
-	bootCacheUID  int64
+	bootFromCache  bool
+	bootCacheUID   int64
 	scansStarted   bool
 	fontPreloaded  bool
 	viewportH      float32

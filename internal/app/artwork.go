@@ -45,9 +45,9 @@ type artCache struct {
 	diskSem chan struct{}
 	netSem  chan struct{}
 	post    func(func())
-	now   func() time.Time
-	size  int // the bytes the covers in art keep
-	limit int
+	now     func() time.Time
+	size    int // the bytes the covers in art keep
+	limit   int
 	// adds counts the covers put in, for sweepGone to look now and then.
 	adds int
 	// disk keeps the bytes fetched, for them to come back without the

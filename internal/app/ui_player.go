@@ -252,7 +252,11 @@ func (a *app) tickTimes(c *ui.Context) {
 // shows that the wheel there turns it, and closes a moment after the
 // pointer has left both; a click keeps it open until a click elsewhere.
 func (a *app) volumeButton(c *ui.Context, color ui.Color, size float32) {
-	b := iconButton(c.Key("volume-button"), crisp(volumeIcon(a.volume)), size, color, "音量").Size(size+18, size+18)
+	tip := "音量"
+	if a.otherAudioDucked() {
+		tip = "音量（已为其他音频降音）"
+	}
+	b := iconButton(c.Key("volume-button"), crisp(volumeIcon(a.volume)), size, color, tip).Size(size+18, size+18)
 	h := &a.volumeHover
 	now := c.Now()
 	if b.Clicked() {

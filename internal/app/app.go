@@ -64,6 +64,8 @@ type app struct {
 	pl   *player.Player
 	pal  palette
 
+	otherAudio otherAudioCtrl
+
 	trayPopup trayPopupWindow // Windows' independent, short-lived tray menu
 	// trayPopupDone stops watching for a press outside it, and trayPopupClosed
 	// is when a press outside last closed it.
@@ -541,6 +543,7 @@ func Run() error {
 			a.toast = "定时结束，本首播完后已暂停"
 		}
 		a.pl.Changed = func() {
+			a.onOtherAudioPlayerChanged()
 			a.keepSession()
 			a.followResume()
 			a.autoFollow()
@@ -554,6 +557,7 @@ func Run() error {
 		}
 		a.volume = a.settings.Volume
 		a.pl.SetVolume(a.volume)
+		a.syncOtherAudio()
 		startHidden := a.startsHidden()
 		a.art.setHidden(startHidden)
 		if startHidden {
@@ -676,6 +680,7 @@ func Run() error {
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		a.flushPosts()
 		a.stopProgress()
+		a.stopOtherAudio()
 		a.stopAutomation()
 		// Out of full screen before the window's state is kept, or the
 		// next run opens in it.

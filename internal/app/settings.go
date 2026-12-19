@@ -215,6 +215,15 @@ type settings struct {
 	// Exclusive has music play through the output alone, at each track's
 	// rate: WASAPI's exclusive mode on Windows, hog mode on macOS.
 	Exclusive bool `json:"exclusive,omitempty"`
+	// OtherAudioMode pauses or ducks playback when another app plays audio
+	// on the same output device (Windows): "", "pause", or "duck".
+	OtherAudioMode string `json:"otherAudioMode,omitempty"`
+	// OtherAudioDuck is the target perceived volume ratio when ducked (0.05..0.80).
+	OtherAudioDuck float64 `json:"otherAudioDuck,omitempty"`
+	// OtherAudioDebounceMs is how long other audio must play before triggering (ms).
+	OtherAudioDebounceMs int `json:"otherAudioDebounceMs"`
+	// OtherAudioResumeMs is how long after other audio stops before resuming (ms).
+	OtherAudioResumeMs int `json:"otherAudioResumeMs"`
 	// SidebarWidth is how wide the listener dragged the sidebar, 0 for its
 	// own width; SidebarSize how large its rows are: "", large or huge.
 	SidebarWidth int    `json:"sidebarWidth,omitempty"`
@@ -247,7 +256,12 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{GlobalKeys: true, Quality: "exhigh", Appearance: "system", Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, LyricTrans: true, NpCalm: true, MoreWords: true, DeskTrans: true, DeskNext: true}
+	return settings{
+		GlobalKeys: true, Quality: "exhigh", Appearance: "system", Volume: 0.8, Normalize: true,
+		AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200,
+		LyricTrans: true, NpCalm: true, MoreWords: true, DeskTrans: true, DeskNext: true,
+		OtherAudioDuck: defaultOtherAudioDuck, OtherAudioDebounceMs: defaultOtherAudioDebounceMs, OtherAudioResumeMs: defaultOtherAudioResumeMs,
+	}
 }
 
 func settingsPath() (string, error) {

@@ -35,6 +35,7 @@ func (a *app) outputs() []audio.Output {
 func (a *app) applyOutput() {
 	audio.SetOutput(a.settings.OutputDevice)
 	audio.SetExclusive(a.settings.Exclusive && exclusiveOffered)
+	a.syncOtherAudio()
 }
 
 // exclusiveOffered is whether the output can have its device to itself:

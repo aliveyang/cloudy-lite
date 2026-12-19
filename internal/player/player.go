@@ -83,6 +83,7 @@ type Player struct {
 	shuffle  bool
 	repeat   RepeatMode
 	volume   float64
+	duck     float64 // perceived volume multiplier for ducking, in (0, 1]
 
 	// A radio goes on with the tracks its feed gives, as the queue nears
 	// its end, for as long as nothing else is played.
@@ -163,7 +164,7 @@ type Player struct {
 }
 
 func New(post func(func())) *Player {
-	p := &Player{post: post, at: -1, volume: 0.8, gain: 1}
+	p := &Player{post: post, at: -1, volume: 0.8, duck: 1, gain: 1}
 	// Music, mixed far enough ahead to play on while macOS keeps the app
 	// waiting, as it does while its appearance changes: 250 ms there and on
 	// Linux, 100 ms on Windows, whose mixing thread MMCSS schedules first,
@@ -833,9 +834,10 @@ func (p *Player) SetVolume(v float64) {
 	p.applyGain()
 }
 
-// applyGain sets the volume of what plays: the listener's, which the ear
-// hears in powers, and the track's gain, if normalizing.
-func (p *Player) applyGain() {
+// targetGain computes the effective output gain: the listener's volume
+// (perceptual squared curve), optional ducking multiplier, and track
+// normalizing gain.
+func (p *Player) targetGain() float64 {
 	v := p.volume
 	if v >= FullVolume {
 		// Shown as 100%, it is: a gain of 1 exactly, which an output with
@@ -843,10 +845,45 @@ func (p *Player) applyGain() {
 		v = 1
 	}
 	g := v * v
+	if p.duck > 0 && p.duck < 1 {
+		g *= p.duck * p.duck
+	}
 	if p.Normalize != nil && p.Normalize() {
 		g *= p.gain
 	}
+	return g
+}
+
+// applyGain sets the volume of what plays: the listener's, which the ear
+// hears in powers, and the track's gain, if normalizing.
+func (p *Player) applyGain() {
+	p.fade.setGain(p.targetGain())
+}
+
+// SetDuck scales perceived playback volume by factor in (0, 1] (1 = normal),
+// gliding smoothly over glide without altering the listener's saved volume.
+func (p *Player) SetDuck(factor float64, glide time.Duration) {
+	if factor <= 0 || factor > 1 {
+		factor = 1
+	}
+	if p.duck == factor {
+		return
+	}
+	p.duck = factor
+	g := p.targetGain()
+	if glide > 0 && p.out != nil {
+		p.fade.glideGain(g, glide)
+		return
+	}
 	p.fade.setGain(g)
+}
+
+// Duck reports the current perceived ducking factor (1 when not ducked).
+func (p *Player) Duck() float64 {
+	if p.duck <= 0 {
+		return 1
+	}
+	return p.duck
 }
 
 // normPreamp lifts normalized tracks, which NetEase brings to the quiet
@@ -937,7 +974,7 @@ func (p *Player) measureLater() {
 				p.gain = loudGain(got.loud)
 				p.loud, p.loudKnown = got.loud, true
 				if p.Normalize != nil && p.Normalize() {
-					p.fade.glideGain(p.volume*p.volume*p.gain, loudGlide)
+					p.fade.glideGain(p.targetGain(), loudGlide)
 				}
 			}
 		})

@@ -886,6 +886,7 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 		})
 		a.outputRow(c, k.row)
 		a.exclusiveRow(k)
+		a.otherAudioRows(k)
 	})
 	k.group("播放方式", func() {
 		k.row("单击歌曲时", "替换列表：播放这首歌所在的整个列表；插播：这首歌插到正在播放的歌后面马上播放，原来的列表不变。搜索结果里的歌总是插播，页头的「播放全部」总是替换列表", func() {
@@ -1352,6 +1353,102 @@ func (a *app) settingsAboutPage(k *settingsKit) {
 	})
 	k.group("支持作者", func() {
 		k.block(supportWords, func() { a.supportCard(k) })
+	})
+}
+
+// otherAudioRows configures pausing or ducking playback when another app plays
+// audio on the same output device (Windows).
+func (a *app) otherAudioRows(k *settingsKit) {
+	if !otherAudioSupported {
+		return
+	}
+	c, s := k.c, &a.settings
+	k.row("其他音频播放时", "检测到当前输出设备有其他应用发声时自动暂停或降音（忽略系统提示音与静音会话，独占模式下不生效）", func() {
+		mode := s.otherAudioModeIndex()
+		if k.pickTips("other-audio-mode", &mode, []string{
+			"不干预音乐播放",
+			"其他音频发声时暂停音乐，结束后自动恢复",
+			"其他音频发声时按比例平滑降音，结束后恢复",
+		}, "关闭", "暂停", "降音") {
+			s.setOtherAudioModeIndex(mode)
+			a.changed()
+			a.syncOtherAudio()
+		}
+	})
+	if s.otherAudioMode() == otherAudioOff {
+		return
+	}
+	if s.otherAudioMode() == otherAudioDuck {
+		k.sub("降音后音量", "降音时保留原音量的百分比（按听感比例平滑缩放），不会修改保存的基准音量", true, func() {
+			s.OtherAudioDuck = s.otherAudioDuck()
+			a.duckRatioSlider(c.Key("other-audio-duck"), "降音后音量", &s.OtherAudioDuck, k.ink)
+		})
+	}
+	k.sub("触发防抖", "其他音频持续发声达到该时长后才触发，避免短提示音误打断", true, func() {
+		labels := make([]string, len(otherAudioDebounceChoices))
+		chosen := formatDelayMs(s.OtherAudioDebounceMs)
+		for i, ms := range otherAudioDebounceChoices {
+			labels[i] = formatDelayMs(ms)
+			if ms == s.OtherAudioDebounceMs {
+				chosen = labels[i]
+			}
+		}
+		k.choose("other-audio-debounce", "触发防抖", chosen, labels, func(i int) {
+			s.OtherAudioDebounceMs = otherAudioDebounceChoices[i]
+			a.changed()
+		})
+	})
+	k.sub("恢复延迟", "其他音频停止后等待该时长再恢复，避免刷短视频或语音停顿期间反复切换", true, func() {
+		labels := make([]string, len(otherAudioResumeChoices))
+		chosen := formatDelayMs(s.OtherAudioResumeMs)
+		for i, ms := range otherAudioResumeChoices {
+			labels[i] = formatDelayMs(ms)
+			if ms == s.OtherAudioResumeMs {
+				chosen = labels[i]
+			}
+		}
+		k.choose("other-audio-resume", "恢复延迟", chosen, labels, func(i int) {
+			s.OtherAudioResumeMs = otherAudioResumeChoices[i]
+			a.changed()
+		})
+	})
+}
+
+// duckRatioSlider is a 5%–80% slider for the target ducking volume ratio.
+func (a *app) duckRatioSlider(c *ui.Context, label string, v *float64, ink paneInk) {
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		s := ui.SliderBase(c.Key("slider"), v, minOtherAudioDuck, maxOtherAudioDuck).Width(200).Height(22).Step(0.05).FocusRing(false).Label(label).Cursor(ui.CursorPointer)
+		if s.Changed() {
+			a.settingsView.dirty = true
+			a.syncOtherAudio()
+			a.redraw()
+		}
+		held := s.Pressed()
+		if a.settingsView.dirty && !held {
+			a.settingsView.dirty = false
+			a.settings.save()
+		}
+		thick := float32(4)
+		if s.Hovered() || held {
+			thick = 5
+		}
+		at := float32((*v - minOtherAudioDuck) / (maxOtherAudioDuck - minOtherAudioDuck))
+		if at < 0 {
+			at = 0
+		} else if at > 1 {
+			at = 1
+		}
+		accent := a.pal.accent
+		s.Draw(func(p *ui.Painter, r ui.Rect) {
+			y := r.Y + (r.H-thick)/2
+			p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: thick}, ink.press, thick/2)
+			p.Fill(ui.Rect{X: r.X, Y: y, W: max(thick, r.W*at), H: thick}, accent, thick/2)
+			const knob = 18
+			k := ui.Rect{X: r.X + (r.W-knob)*at, Y: r.Y + (r.H-knob)/2, W: knob, H: knob}
+			p.Shadow(k, knob/2, 0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.3))
+			p.Fill(k, white, knob/2)
+		})
+		ui.Text(c, fmt.Sprintf("%d%%", int(*v*100+0.5))).FontSize(12).FontFeatures("tnum").TextColor(ink.muted).Width(36).TextAlign(ui.End)
 	})
 }
 

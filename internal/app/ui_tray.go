@@ -331,6 +331,60 @@ func (a *app) trayNowPlaying(c *ui.Context) {
 				stay(a.pl.Next)
 			}
 		})
+		a.trayVolume(c)
+	})
+}
+
+// trayVolume is the tray popup's horizontal volume slider with a mute button
+// and live percentage readout; dragging or scrolling leaves the popup open.
+func (a *app) trayVolume(c *ui.Context) {
+	p := a.pal
+	pop := popoverColors(p.dark)
+	row := ui.Row(c.Key("tray-volume")).Height(32).Gap(8).AlignItems(ui.Center)
+	row.HandleInput(func(ev ui.InputEvent) bool {
+		if a.scrollVolume(ev) {
+			a.redraw()
+			return true
+		}
+		return false
+	})
+	row.Children(func() {
+		muteLabel := "静音"
+		if a.volume == 0 {
+			muteLabel = "取消静音"
+		}
+		if a.trayButton(c, "tray-mute", crisp(volumeIcon(a.volume)), muteLabel, 15, p.muted, 28).Clicked() {
+			a.toggleMute()
+			a.redraw()
+		}
+		s := ui.SliderBase(c.Key("tray-volume-slider"), &a.volume, 0, 1).Grow(1).Height(24).
+			PaddingX(6).Step(0.01).FocusRing(false).Label("音量").Cursor(ui.CursorPointer)
+		if s.Changed() {
+			a.pl.SetVolume(a.volume)
+			a.keepVolume()
+			a.redraw()
+		}
+		pressed := s.Pressed()
+		v := float32(a.volume)
+		accent := p.accent
+		s.Draw(func(painter *ui.Painter, r ui.Rect) {
+			const knob, track = float32(12), float32(4)
+			left, right := r.X+knob/2, r.X+r.W-knob/2
+			span := max(0, right-left)
+			cy := r.Y + r.H/2
+			x := left + span*v
+			painter.Fill(ui.Rect{X: left - track/2, Y: cy - track/2, W: span + track, H: track}, pop.track, track/2)
+			painter.Fill(ui.Rect{X: left - track/2, Y: cy - track/2, W: span*v + track, H: track}, accent, track/2)
+			k := ui.Rect{X: x - knob/2, Y: cy - knob/2, W: knob, H: knob}
+			fill := pop.knob
+			if pressed {
+				fill = fill.Mix(ui.RGB(0, 0, 0), 0.08)
+			}
+			painter.Fill(k, fill, knob/2)
+			painter.Stroke(k, pop.edge, knob/2, 0.5)
+		})
+		ui.Textf(c.Key("tray-volume-pct"), "%d%%", int(a.volume*100+0.5)).Width(30).
+			FontSize(11).FontFeatures("tnum").TextColor(p.muted).TextAlign(ui.End).SingleLine()
 	})
 }
 

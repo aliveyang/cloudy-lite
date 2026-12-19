@@ -303,8 +303,8 @@ func customIconFrom(path string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// The C alone for the notification area, in the taskbar's other colour,
-// and black for the menu bar of macOS, which tints it.
+// The C alone for the notification area, in dark red for light and dark
+// taskbars, and black for the menu bar of macOS, which tints it.
 var (
 	//go:embed tray/tray-light.png
 	trayOnLight []byte

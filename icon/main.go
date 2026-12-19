@@ -8,9 +8,8 @@
 //     Composer document of macOS 26;
 //   - internal/app/brand: icon-<look>.png for every look the settings offer
 //     and the warm ones (the about card, the start, the window's icon);
-//   - internal/app/tray: the C alone, black and white for the notification
-//     area as the taskbar is light or dark, and black as the menu bar's
-//     template on macOS;
+//   - internal/app/tray: the C alone, dark red for the notification area on
+//     light and dark taskbars, and black as the menu bar's template on macOS;
 //   - website/public: icon.png and favicon.png.
 //
 // Every size is the same drawing scaled: the small ones too (24 px looks
@@ -20,6 +19,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"image"
 	"image/color"
@@ -108,25 +108,31 @@ func glyph(size int, pad float64, c color.NRGBA) *image.NRGBA {
 }
 
 func main() {
-	big := icon(cloudmark.Gradient, 1024, cloudmark.OnGrid(1024, 944), false)
-	save("resources/icon.png", big)
-	save("resources/icon-dev.png", icon(cloudmark.Test, 1024, cloudmark.OnGrid(1024, 944), false))
-	save("website/public/icon.png", big)
-	save("website/public/favicon.png", icon(cloudmark.Gradient, 128, cloudmark.OnGrid(128, 128), false))
-	bleed := 1024 / cloudmark.TileW
-	save("icon/AppIcon.icon/Assets/cloudy.png", icon(cloudmark.Gradient, 1024, cloudmark.Place{Scale: bleed, OffX: -cloudmark.TileX * bleed, OffY: -cloudmark.TileX * bleed}, true))
+	trayOnly := flag.Bool("tray", false, "regenerate tray icons only")
+	flag.Parse()
 
-	for name, l := range map[string]cloudmark.Look{
-		"gradient": cloudmark.Gradient, "gradient-dark": cloudmark.GradientDark,
-		"solid": cloudmark.Solid, "solid-dark": cloudmark.SolidDark,
-		"test": cloudmark.Test, "test-dark": cloudmark.TestDark,
-	} {
-		save("internal/app/brand/icon-"+name+".png", icon(l, 512, cloudmark.OnGrid(512, 472), false))
+	if !*trayOnly {
+		big := icon(cloudmark.Gradient, 1024, cloudmark.OnGrid(1024, 944), false)
+		save("resources/icon.png", big)
+		save("resources/icon-dev.png", icon(cloudmark.Test, 1024, cloudmark.OnGrid(1024, 944), false))
+		save("website/public/icon.png", big)
+		save("website/public/favicon.png", icon(cloudmark.Gradient, 128, cloudmark.OnGrid(128, 128), false))
+		bleed := 1024 / cloudmark.TileW
+		save("icon/AppIcon.icon/Assets/cloudy.png", icon(cloudmark.Gradient, 1024, cloudmark.Place{Scale: bleed, OffX: -cloudmark.TileX * bleed, OffY: -cloudmark.TileX * bleed}, true))
+
+		for name, l := range map[string]cloudmark.Look{
+			"gradient": cloudmark.Gradient, "gradient-dark": cloudmark.GradientDark,
+			"solid": cloudmark.Solid, "solid-dark": cloudmark.SolidDark,
+			"test": cloudmark.Test, "test-dark": cloudmark.TestDark,
+		} {
+			save("internal/app/brand/icon-"+name+".png", icon(l, 512, cloudmark.OnGrid(512, 472), false))
+		}
 	}
 
-	black, white := color.NRGBA{0x1b, 0x1b, 0x1f, 255}, color.NRGBA{255, 255, 255, 255}
-	save("internal/app/tray/tray-light.png", glyph(64, 3, black))
-	save("internal/app/tray/tray-dark.png", glyph(64, 3, white))
+	// Dark red tray icons for light and dark taskbars; macOS keeps black template.
+	trayLight, trayDark := color.NRGBA{0x9e, 0x1c, 0x26, 255}, color.NRGBA{0xc4, 0x26, 0x32, 255}
+	save("internal/app/tray/tray-light.png", glyph(64, 3, trayLight))
+	save("internal/app/tray/tray-dark.png", glyph(64, 3, trayDark))
 	save("internal/app/tray/tray-template.png", glyph(36, 2, color.NRGBA{0, 0, 0, 255}))
 
 }

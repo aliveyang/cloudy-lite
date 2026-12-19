@@ -452,3 +452,53 @@ func TestTrayMenuPlacedInTheClickedMonitorsPixels(t *testing.T) {
 		}
 	}
 }
+
+// Dragging the tray popup volume slider and toggling mute adjust volume while
+// keeping the popup open and leaving zero pending frames at rest.
+func TestTrayPopupVolume(t *testing.T) {
+	a, tt, windows := trayPopupFixture(t)
+	a.volume = 0.5
+	a.pl.SetVolume(a.volume)
+	a.toggleTrayPopup()
+	tt.Frame()
+	if !tt.HasText("50%") {
+		t.Fatalf("initial volume text missing: %q", tt.Texts())
+	}
+	r, ok := tt.Find("音量")
+	if !ok {
+		t.Fatal("tray volume slider not found")
+	}
+	cy := r.Y + r.H/2
+	tt.Press(r.X+r.W*0.2, cy)
+	tt.Move(r.X+r.W*0.8, cy)
+	tt.Release(r.X+r.W*0.8, cy)
+	tt.Frame()
+	if a.trayPopup == nil {
+		t.Fatal("dragging volume closed the tray popup")
+	}
+	if a.volume <= 0.65 {
+		t.Fatalf("dragging right did not raise volume: got %.2f", a.volume)
+	}
+	beforeMute := a.volume
+	if err := tt.Click("静音"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.volume != 0 || a.trayPopup == nil {
+		t.Fatalf("mute failed: volume=%.2f open=%v", a.volume, a.trayPopup != nil)
+	}
+	if err := tt.Click("取消静音"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.volume != beforeMute || a.trayPopup == nil {
+		t.Fatalf("unmute failed: got %.2f want %.2f open=%v", a.volume, beforeMute, a.trayPopup != nil)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("tray popup left pending animation frames after volume interaction")
+	}
+	a.closeTrayPopup()
+	(*windows)[len(*windows)-1].flush()
+}

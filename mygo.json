@@ -2,7 +2,7 @@
   "name": "Cloudy Lite",
   "identifier": "io.github.nya-owo.cloudy-lite",
   "slug": "cloudy-lite",
-  "version": "1.6.0-lite.4",
+  "version": "1.6.0-lite.5",
   "out": "build",
   "fileAssociations": [
     { "ext": ["mp3"], "name": "MP3 音频", "mimeType": "audio/mpeg", "role": "Viewer" },

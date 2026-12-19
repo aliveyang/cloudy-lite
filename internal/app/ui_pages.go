@@ -134,6 +134,19 @@ func (a *app) chartsPage(c *ui.Context) {
 
 // playlistCard is a square cover with the playlist's name below: it lifts
 // under the pointer, where a play button shows on it.
+// cardCoverPx chooses a card cover size matched to the display scale so
+// low-DPI screens avoid decoding 400px textures for 168-DIP grid cards.
+func (a *app) cardCoverPx() int {
+	switch {
+	case a.dpiScale > 1.75:
+		return 400
+	case a.dpiScale > 1.35:
+		return 320
+	default:
+		return 240
+	}
+}
+
 func (a *app) playlistCard(c *ui.Context, pl *netease.Playlist) {
 	if a.coverCard(c, pl.Name, pl.Cover(), pl.PlayCount, pl.UpdateFreq, func() { a.loadPlaylist(pl.ID, true) }) {
 		a.open(route{page: pagePlaylist, id: pl.ID})
@@ -159,7 +172,7 @@ func (a *app) coverCardOf(c *ui.Context, name, cover string, playCount float64, 
 		art := ui.Box(c).AspectRatio(1).Radius(14)
 		art.Shadow(0, 2, 8, -2, p.cardShade)
 		art.Children(func() {
-			a.coverFill(c, cover, 400, 14)
+			a.coverFill(c, cover, a.cardCoverPx(), 14)
 			if playCount > 0 {
 				ui.Row(c).Absolute().Top(8).Right(8).Padding(2, 7).Radius(999).Gap(3).AlignItems(ui.Center).
 					Background(ui.RGBA(0, 0, 0, 0.35)).TextColor(ui.RGB(255, 255, 255)).Children(func() {
@@ -188,6 +201,8 @@ func (a *app) coverFill(c *ui.Context, url string, px int, radius float32) {
 func (a *app) coverFillBox(c *ui.Context, key any, url string, px, fallbackPx int, radius float32) {
 	if key != nil {
 		c = c.Key(key)
+	} else {
+		c = c.Key("cover-fill")
 	}
 	box := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(radius)
 	bmp := a.coverBitmap(box, key != nil, url, px, fallbackPx)

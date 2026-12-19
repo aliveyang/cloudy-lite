@@ -19,6 +19,9 @@ func (a *app) npState(c *ui.Context) (open, settled bool) {
 	open = a.nowPlaying && a.pl.Current() != nil
 	if open != a.npOpen {
 		a.npOpen = open
+		if open {
+			a.loadLyricFonts()
+		}
 		// The window buttons light over its dark backdrop, and as the
 		// theme over the pages (Windows).
 		if a.win != nil {

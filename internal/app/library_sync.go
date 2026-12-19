@@ -1,6 +1,7 @@
 package app
 
 import (
+	"sync"
 	"time"
 
 	"netease-music-mygo/internal/netease"
@@ -52,8 +53,17 @@ func (a *app) refreshLibrary(now time.Time) {
 	uid, gen, revision := a.profile.UserID, a.accountGen, a.likeRevision
 	go func() {
 		var r libraryReply
-		r.liked, r.likesErr = fetchLiked(uid)
-		r.made, r.saved, r.listsErr = fetchPersonalPlaylists(uid)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			r.liked, r.likesErr = fetchLiked(uid)
+		}()
+		go func() {
+			defer wg.Done()
+			r.made, r.saved, r.listsErr = fetchPersonalPlaylists(uid)
+		}()
+		wg.Wait()
 		a.post(func() { a.libraryAnswered(gen, revision, r) })
 	}()
 }
@@ -77,6 +87,7 @@ func (a *app) libraryAnswered(gen, revision int, r libraryReply) {
 	}
 	if r.listsErr == nil {
 		a.mine, a.saved = r.made, r.saved
+		a.saveStartupCacheAsync()
 	}
 }
 

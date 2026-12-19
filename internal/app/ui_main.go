@@ -2,6 +2,7 @@ package app
 
 import (
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -13,7 +14,26 @@ import (
 const sidebarWidth = 232
 
 func (a *app) view(c *ui.Context) {
+	var frameStart time.Time
+	if a.bootPerf.active() {
+		frameStart = time.Now()
+		a.bootPerf.mark("first-frame")
+		defer func() { a.bootPerf.noteFrame(time.Since(frameStart)) }()
+	}
 	a.uiFrame++
+	_, a.viewportH = c.Size()
+	a.artFrameBudget = 0
+	a.artDeferred = false
+	defer func() {
+		if a.artDeferred && (a.live || a.win != nil) {
+			if a.artDeferStreak < 2 {
+				a.artDeferStreak++
+				a.post(func() {})
+			}
+		} else {
+			a.artDeferStreak = 0
+		}
+	}()
 	// Poll quietly while the real window is open. Testers do not start
 	// background account requests just by drawing a frame.
 	if a.win != nil && a.profile != nil {
@@ -49,7 +69,9 @@ func (a *app) view(c *ui.Context) {
 	// The bar says where its button is, if it shows it this frame.
 	a.deskBtn = ui.Rect{}
 
-	root := ui.Box(c).Fill()
+	root := ui.Box(c).Fill().Draw(func(p *ui.Painter, _ ui.Rect) {
+		a.dpiScale = p.Scale()
+	})
 	npOpen, npSettled := a.npState(c)
 	foreground := float32(1)
 	background := float32(1)
@@ -352,10 +374,6 @@ func (a *app) sidebar(c *ui.Context, foreground float32) {
 		// edit what it shows.
 		a.contextMenu(nav, false, func() [][]menuAction { return a.sideMenu("") }, nil)
 
-		// What plays, as a card at the foot of the sidebar, over who listens.
-		if tr := a.pl.Current(); tr != nil {
-			a.sidebarNowPlaying(c, tr)
-		}
 		a.accountRow(c)
 	})
 }
@@ -383,26 +401,6 @@ func (a *app) navItem(c *ui.Context, icon *ui.SVG, label string, r route) {
 		a.open(r)
 	}
 	a.contextMenu(b, false, func() [][]menuAction { return a.sideMenu(label) }, nil)
-}
-
-func (a *app) sidebarNowPlaying(c *ui.Context, tr *netease.Track) {
-	p := a.pal
-	card := ui.ButtonBase(c.Key("np-card")).Gap(10).Padding(8).Radius(14).AlignItems(ui.Center).FocusRing(false).Label("正在播放")
-	bg := p.hover
-	if card.Hovered() {
-		bg = p.press
-	}
-	card.Background(card.AnimateColor("bg", bg, motionHover))
-	card.Children(func() {
-		a.cover(c, tr.Album.PicURL, 96, 40, 8).Shadow(0, 2, 6, 0, p.cardShade)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, tr.Name).FontSize(12.5).FontWeight(600).SingleLine()
-			a.artistLinks(c, tr, p.muted, p.text).FontSize(11.5).SingleLine()
-		})
-	})
-	if card.Clicked() {
-		a.nowPlaying = true
-	}
 }
 
 // playerBarHeight is the height of the player along the foot of the pages.
@@ -581,14 +579,28 @@ func (a *app) centered(c *ui.Context, err string, retry func()) {
 func (a *app) loadHome() {
 	a.homeLoading, a.homeErr = true, ""
 	a.style.loaded = false
-	a.loadStyle()
 	a.radar.lists = nil
-	a.loadRadars()
 	a.filteredPlaylists = [len(playlistFilters)]*playlistBrowseData{}
 	signedIn := a.profile != nil
 	at := time.Now()
 	a.homeGen++
 	gen := a.homeGen
+	// Defer secondary home sections briefly on live windows so P0 home APIs
+	// do not contend for connections and bandwidth at startup.
+	if a.win != nil {
+		time.AfterFunc(350*time.Millisecond, func() {
+			a.post(func() {
+				if gen != a.homeGen {
+					return
+				}
+				a.loadStyle()
+				a.loadRadars()
+			})
+		})
+	} else {
+		a.loadStyle()
+		a.loadRadars()
+	}
 	go func() {
 		r := fetchHome(signedIn)
 		a.post(func() { a.homeAnswered(gen, at, r) })
@@ -603,16 +615,32 @@ type homeReply struct {
 	err                   error
 }
 
-// fetchHome asks NetEase for the home page; tests replace it.
+// fetchHome asks NetEase for the home page concurrently; tests replace it.
 var fetchHome = func(signedIn bool) homeReply {
 	var r homeReply
 	var err1, err2 error
-	r.featured, err1 = netease.FeaturedPlaylists(30)
-	r.charts, err2 = netease.Charts()
-	r.daily, _ = netease.DailySongs()
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		r.featured, err1 = netease.FeaturedPlaylists(30)
+	}()
+	go func() {
+		defer wg.Done()
+		r.charts, err2 = netease.Charts()
+	}()
+	go func() {
+		defer wg.Done()
+		r.daily, _ = netease.DailySongs()
+	}()
 	if signedIn {
-		r.rec, _ = netease.RecommendedPlaylists()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r.rec, _ = netease.RecommendedPlaylists()
+		}()
 	}
+	wg.Wait()
 	if err1 != nil && err2 != nil {
 		r.err = err1
 	}
@@ -632,10 +660,14 @@ func (a *app) homeAnswered(gen int, at time.Time, r homeReply) {
 		if len(a.featured) == 0 && len(a.charts) == 0 {
 			a.homeErr = "无法连接网易云音乐，请检查网络"
 		}
+		a.startPostHomeWork()
 		return
 	}
 	a.featured, a.charts, a.daily, a.recPlaylists = r.featured, r.charts, r.daily, r.rec
 	a.homeAt = at
+	a.bootPerf.mark("home-answered")
+	a.saveStartupCacheAsync()
+	a.startPostHomeWork()
 }
 
 // freshenHome loads the home page again once NetEase has picked the day's

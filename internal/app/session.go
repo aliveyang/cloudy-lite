@@ -214,7 +214,44 @@ func (a *app) restoreSession() {
 	if json.Unmarshal(b, &s) != nil {
 		return
 	}
-	a.savedSession = string(b)
+	a.applyRestoredSession(string(b), s, a.pl.QueueGeneration())
+}
+
+// restoreSessionAsync reads and parses session.json off the main thread on
+// live windows so large queues do not stall startup frames.
+func (a *app) restoreSessionAsync() {
+	if a.restored {
+		return
+	}
+	if a.win == nil {
+		a.restoreSession()
+		return
+	}
+	a.restored = true
+	queueGen := a.pl.QueueGeneration()
+	path, err := sessionPath()
+	if err != nil {
+		return
+	}
+	go func() {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return
+		}
+		var s playbackSession
+		if json.Unmarshal(b, &s) != nil {
+			return
+		}
+		raw := string(b)
+		a.post(func() { a.applyRestoredSession(raw, s, queueGen) })
+	}()
+}
+
+func (a *app) applyRestoredSession(raw string, s playbackSession, expectedQueueGen uint64) {
+	if a.pl.QueueGeneration() != expectedQueueGen || len(a.pl.Queue()) > 0 {
+		return
+	}
+	a.setSessionSaved(raw)
 	if !a.pl.Restore(s.Session) {
 		return
 	}
@@ -227,7 +264,13 @@ func (a *app) restoreSession() {
 	}
 	// Kept from the last run, the songs say what the listener could play
 	// then: a membership renewed since lets them play more.
-	a.recheckQueue(true)
+	if a.win != nil {
+		time.AfterFunc(400*time.Millisecond, func() {
+			a.post(func() { a.recheckQueue(true) })
+		})
+	} else {
+		a.recheckQueue(true)
+	}
 	if s.Radio != "" && a.pl.Current() != nil {
 		a.pl.AttachRadio(s.Radio, a.radioFeed(s.Radio))
 	}

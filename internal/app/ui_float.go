@@ -72,6 +72,7 @@ func (a *app) applyDeskLyrics() {
 		a.closeDeskMore()
 	}
 	if s.DeskLyrics && a.deskWin == nil {
+		a.loadLyricFonts()
 		x, y := a.deskSpot(s.DeskX, s.DeskY)
 		w, h := a.deskSize()
 		a.desk.vertical = s.DeskVertical

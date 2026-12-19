@@ -191,12 +191,42 @@ func (a *app) trackCoverIdentity(tr *netease.Track) any {
 	return nil
 }
 
+const firstFrameCoverBudget = 12
+
+// shouldLoadCover reports whether box is close enough to the current viewport
+// to start decoding its cover. On the first frame before layout bounds exist,
+// a small budget lets the initial above-the-fold cards start immediately while
+// holding off-screen cards until their bounds settle.
+func (a *app) shouldLoadCover(box ui.Element) bool {
+	if a.viewportH <= 0 {
+		return true
+	}
+	b := box.LayoutBounds()
+	if b.H > 0 {
+		margin := max(a.viewportH, 600)
+		return b.Y+b.H >= -margin && b.Y <= a.viewportH+margin
+	}
+	if a.artFrameBudget < firstFrameCoverBudget {
+		a.artFrameBudget++
+		return true
+	}
+	a.artDeferred = true
+	return false
+}
+
 // coverBitmap fetches url at px and, when hold is true, keeps the element's
 // last displayed artwork while a replacement URL loads. If fallbackPx > 0 and
 // nothing is held yet, an already-cached copy at fallbackPx fills in while px
 // loads.
 func (a *app) coverBitmap(box ui.Element, hold bool, url string, px, fallbackPx int) *ui.Bitmap {
-	art := a.art.get(netease.Sized(url, px), false)
+	var art *artwork
+	if url != "" {
+		sized := netease.Sized(url, px)
+		art = a.art.peekLive(sized)
+		if art == nil && !a.art.busy[sized] && (px <= 96 || a.shouldLoadCover(box)) {
+			art = a.art.get(sized, false)
+		}
+	}
 	bmp := bitmap(art)
 	if !hold {
 		if bmp == nil && fallbackPx > 0 {
@@ -236,6 +266,8 @@ func (a *app) coverBox(c *ui.Context, key any, url string, px int, size, radius 
 	p := a.pal
 	if key != nil {
 		c = c.Key(key)
+	} else {
+		c = c.Key("cover-box")
 	}
 	box := ui.Box(c).Size(size, size).Radius(radius).Center()
 	fallbackPx := 0

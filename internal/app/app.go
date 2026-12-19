@@ -199,9 +199,21 @@ type app struct {
 	// postQ holds the functions goroutines post for the main thread. They
 	// run in batches so results arriving together draw one frame.
 	postQ         *postQueue
+	live          bool // true once the app is running with a live main loop (even while NewWindow builds frame 1)
 	saves         *sessionSaves
 	resumes       *resumeSaves
 	settingsSaves *settingsSaves
+	cacheSaves     *startupCacheSaves
+	bootPerf       *bootTrace
+	bootFromCache bool
+	bootCacheUID  int64
+	scansStarted   bool
+	fontPreloaded  bool
+	viewportH      float32
+	artFrameBudget int
+	artDeferred    bool
+	artDeferStreak int
+	dpiScale       float32
 	// npComments is whether the comments are out, in their drawer at
 	// the right of Now Playing (ui_comment_drawer.go).
 	npComments   bool
@@ -341,7 +353,7 @@ type postQueue struct {
 // A post is not ordered against a direct mygo.RunOnMain call: code that
 // needs one to happen before the other must not mix them.
 func (a *app) post(fn func()) {
-	if a.win == nil || a.postQ == nil {
+	if (!a.live && a.win == nil) || a.postQ == nil {
 		return
 	}
 	q := a.postQ
@@ -437,6 +449,8 @@ func Run() error {
 		saves:         &sessionSaves{},
 		resumes:       &resumeSaves{},
 		settingsSaves: &settingsSaves{},
+		cacheSaves:    &startupCacheSaves{},
+		bootPerf:      &bootTrace{},
 		artists:       map[int64]*artistData{},
 		albums:        map[int64]*albumData{},
 		users:         map[int64]*userData{},
@@ -448,6 +462,7 @@ func Run() error {
 		cacheUsed:     -1,
 		otherUsed:     -1,
 	}
+	a.bootPerf.begin()
 	// One Cloudy at a time: launched again, it shows the window of the one
 	// running, from the tray too, and goes. An update starts the new
 	// version after the old one let go of the lock.
@@ -468,6 +483,8 @@ func Run() error {
 	startCrashLog()
 	mygo.App.SetLanguages(appLanguage)
 	mygo.App.WhenReady(func() {
+		a.live = true
+		a.bootPerf.mark("when-ready")
 		a.settings = loadSettings()
 		if isolatedProfile {
 			a.settings.GlobalKeys = false
@@ -477,11 +494,12 @@ func Run() error {
 		netease.StartDiagLog(mygo.App.Version())
 		a.applyOutput()
 		a.settings.applyAppearance()
-		a.loadFont()
+		a.loadUIFont()
 		a.npPane = a.lyricsPaneChosen()
 		// Before the window: on Windows it lays out its content as it is
 		// made, and the view asks the player what plays.
 		a.art = newArtCache(a.post)
+		a.art.onFirstLoad = func() { a.bootPerf.mark("first-cover") }
 		if dir := otherCacheDir(a.settings.CacheFolder); dir != "" {
 			a.art.disk = newArtDisk(dir, int64(a.settings.OtherCacheMB)<<20)
 		}
@@ -495,11 +513,24 @@ func Run() error {
 		a.pl.Normalize = func() bool { return a.settings.Normalize }
 		a.pl.Crossfade = a.crossfade
 		a.pl.Cache = newSongCache(a.settings.CacheFolder, a.settings.CacheMB)
-		a.pl.Loud = openLoudness()
-		a.pl.Curves = openCurves()
+		go func() {
+			loud := openLoudness()
+			curves := openCurves()
+			a.post(func() {
+				if a.pl != nil {
+					a.pl.Loud = loud
+					a.pl.Curves = curves
+				}
+			})
+		}()
 		go player.DropStreamSpools()
 		a.pl.LocalFile = a.localFileFor
 		a.noteDownloadsAtStart()
+		if !isolatedProfile {
+			if a.restoreStartupCache() {
+				a.bootPerf.mark("cache-restored")
+			}
+		}
 		a.pl.Listened = func(t netease.Track, played time.Duration, ended bool) {
 			a.listened(t, played, ended)
 			a.remember(t, played, ended)
@@ -529,6 +560,9 @@ func Run() error {
 			a.mem.trayHidden = true
 			a.hushQuiet()
 		}
+		if d := mygo.Screen.PrimaryDisplay(); d.ScaleFactor > 0 {
+			a.dpiScale = float32(d.ScaleFactor)
+		}
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:         mygo.App.Name(),
 			Width:         1180,
@@ -548,6 +582,10 @@ func Run() error {
 			// Started at login, as the listener asked: to the tray.
 			Hidden: startHidden,
 		})
+		a.bootPerf.mark("window-created")
+		if d := mygo.Screen.DisplayMatching(a.win.Bounds()); d.ScaleFactor > 0 {
+			a.dpiScale = float32(d.ScaleFactor)
+		}
 		a.setMenu()
 		if isolatedProfile {
 			// Signed out, whoever is signed in to the listener's Cloudy.
@@ -591,8 +629,7 @@ func Run() error {
 		})
 		a.listenForDrops()
 		a.watchQuiet()
-		a.loadLibraryLater()
-		a.scanDownloadsSoon()
+		a.schedulePostHomeFallback()
 		a.applyTray()
 		a.applyDeskLyrics()
 		mygo.Screen.OnDisplaysChanged(func() { a.post(a.refitFloats) })

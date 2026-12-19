@@ -42,6 +42,7 @@ func (a *app) boot() {
 			prof = accountAtBoot()
 		}
 		a.post(func() {
+			a.bootPerf.mark("boot-account")
 			a.signedIn(prof)
 		})
 	}()
@@ -67,6 +68,8 @@ func (a *app) loginEnds() <-chan struct{} {
 
 // signedIn shows what is personal to prof, or to nobody.
 func (a *app) signedIn(prof *netease.Profile) {
+	sameAsCache := a.bootFromCache && ((prof == nil && a.bootCacheUID == 0) || (prof != nil && prof.UserID == a.bootCacheUID))
+	a.bootFromCache = false
 	a.nextLogin()
 	a.privKnown = nil
 	for _, e := range a.likeEdits {
@@ -77,14 +80,22 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.likeNext = time.Time{}
 	a.cancelRadioStart()
 	a.profile = prof
+	a.vip, a.vipKnown = nil, false
 	a.mineSidebar = mineSidebar{}
-	a.loadMemberships(prof)
 	// Playback picks up where it was left, once the session that lets
 	// the listener play their songs is back.
-	a.restoreSession()
+	a.restoreSessionAsync()
 	a.restoreDownloadQueue()
 	a.uploadsFor(prof)
-	a.mine, a.saved, a.recPlaylists, a.daily, a.liked = nil, nil, nil, nil, nil
+	if !sameAsCache {
+		a.mine, a.saved, a.recPlaylists, a.daily, a.liked = nil, nil, nil, nil, nil
+		a.featured, a.charts = nil, nil
+		if !isolatedProfile {
+			a.clearStartupCache()
+		}
+	} else {
+		a.liked = nil
+	}
 	a.likeEdits, a.redCounts, a.playlistAt = nil, nil, nil
 	a.likeRevision++
 	a.likeBatches = 0
@@ -108,7 +119,23 @@ func (a *app) signedIn(prof *netease.Profile) {
 		return
 	}
 	a.refreshLibrary(time.Now())
-	a.loadMyAlbums()
+	gen := a.accountGen
+	if a.win != nil {
+		// Defer secondary account metadata briefly so P0 home and playlists
+		// complete first without competing for connections.
+		time.AfterFunc(300*time.Millisecond, func() {
+			a.post(func() {
+				if gen != a.accountGen || a.profile == nil {
+					return
+				}
+				a.loadMemberships(a.profile)
+				a.loadMyAlbums()
+			})
+		})
+	} else {
+		a.loadMemberships(prof)
+		a.loadMyAlbums()
+	}
 }
 
 func (a *app) openLogin() {
@@ -197,6 +224,7 @@ func (a *app) closeLoginSoon(gen int) {
 
 func (a *app) signOut() {
 	a.login.gen++
+	a.clearStartupCache()
 	// First, so that what signedIn(nil) loads is nobody's.
 	netease.Logout()
 	a.signedIn(nil)

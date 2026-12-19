@@ -26,6 +26,17 @@ const apiBase = "https://music.163.com"
 
 const UserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
 
+func init() {
+	// Raise per-host idle connection limits on the shared DefaultTransport so
+	// concurrent startup API and cover requests reuse TCP/TLS connections while
+	// remaining compatible with tests that replace http.DefaultTransport.
+	if t, ok := http.DefaultTransport.(*http.Transport); ok {
+		t.MaxIdleConns = max(t.MaxIdleConns, 64)
+		t.MaxIdleConnsPerHost = max(t.MaxIdleConnsPerHost, 16)
+		t.IdleConnTimeout = 90 * time.Second
+	}
+}
+
 var httpClient = &http.Client{Timeout: 20 * time.Second}
 
 type Artist struct {

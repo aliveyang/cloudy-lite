@@ -40,10 +40,11 @@ type artCache struct {
 	// gone are the covers dropped, for as long as something else holds
 	// them: Now Playing keeps the cover it shows, which comes back as it
 	// was rather than loading again.
-	gone  map[string]weak.Pointer[artwork]
-	busy  map[string]bool
-	sem   chan struct{}
-	post  func(func())
+	gone    map[string]weak.Pointer[artwork]
+	busy    map[string]bool
+	diskSem chan struct{}
+	netSem  chan struct{}
+	post    func(func())
 	now   func() time.Time
 	size  int // the bytes the covers in art keep
 	limit int
@@ -52,6 +53,11 @@ type artCache struct {
 	// disk keeps the bytes fetched, for them to come back without the
 	// network (art_disk.go); nil keeps none.
 	disk *artDisk
+	// releasePending batches post-draw pixel releases onto a single timer so
+	// loading dozens of covers does not schedule dozens of main-thread wakeups.
+	releasePending []*ui.Bitmap
+	releaseTimer   *time.Timer
+	onFirstLoad    func()
 }
 
 // artLimit is how many bytes of covers the cache keeps. A cover keeps its
@@ -62,7 +68,16 @@ type artCache struct {
 const artLimit = 16 << 20
 
 func newArtCache(post func(func())) *artCache {
-	return &artCache{art: map[string]*artwork{}, gone: map[string]weak.Pointer[artwork]{}, busy: map[string]bool{}, sem: make(chan struct{}, 4), post: post, now: time.Now, limit: artLimit}
+	return &artCache{
+		art:     map[string]*artwork{},
+		gone:    map[string]weak.Pointer[artwork]{},
+		busy:    map[string]bool{},
+		diskSem: make(chan struct{}, 8),
+		netSem:  make(chan struct{}, 6),
+		post:    post,
+		now:     time.Now,
+		limit:   artLimit,
+	}
 }
 
 // add keeps a cover, and drops those asked for least recently once the
@@ -135,6 +150,30 @@ func (c *artCache) peek(url string) *artwork {
 	return c.gone[url].Value()
 }
 
+// peekLive returns a successfully decoded cover at url without starting a new
+// fetch, promoting weak-cache hits back into art so visible covers stay pinned.
+// Failed entries return nil so callers fall through to get() for retry logic.
+func (c *artCache) peekLive(url string) *artwork {
+	if url == "" {
+		return nil
+	}
+	now := c.now()
+	if a, ok := c.art[url]; ok {
+		if a.failed {
+			return nil
+		}
+		a.used = now
+		return a
+	}
+	if a := c.gone[url].Value(); a != nil && !a.failed {
+		delete(c.gone, url)
+		a.used = now
+		c.add(url, a)
+		return a
+	}
+	return nil
+}
+
 // get returns the cover at url, or nil while it loads.
 func (c *artCache) get(url string, backdrop bool) *artwork {
 	return c.getArtwork(url, backdrop)
@@ -170,9 +209,7 @@ func (c *artCache) getArtwork(url string, backdrop bool) *artwork {
 	}
 	c.busy[key] = true
 	go func() {
-		c.sem <- struct{}{}
-		a, err := loadArtVia(c.disk, url, backdrop)
-		<-c.sem
+		a, err := c.loadArt(url, backdrop)
 		c.post(func() {
 			delete(c.busy, key)
 			if err != nil {
@@ -182,12 +219,47 @@ func (c *artCache) getArtwork(url string, backdrop bool) *artwork {
 			}
 			a.used = c.now()
 			c.add(key, a)
+			if c.onFirstLoad != nil {
+				fn := c.onFirstLoad
+				c.onFirstLoad = nil
+				fn()
+			}
 			// Shown by the frame post draws, the cover drops its pixels,
 			// which its data decodes again if they are needed.
-			time.AfterFunc(artRelease, func() { mygo.RunOnMain(a.bmp.ReleasePixels) })
+			c.scheduleRelease(a.bmp)
 		})
 	}()
 	return nil
+}
+
+var releaseArtPixels = func(bmp *ui.Bitmap) {
+	bmp.ReleasePixels()
+}
+
+var scheduleArtRelease = func(d time.Duration, fn func()) *time.Timer {
+	return time.AfterFunc(d, func() { mygo.RunOnMain(fn) })
+}
+
+func (c *artCache) scheduleRelease(bmp *ui.Bitmap) {
+	if bmp == nil {
+		return
+	}
+	c.releasePending = append(c.releasePending, bmp)
+	if c.releaseTimer != nil {
+		return
+	}
+	c.releaseTimer = scheduleArtRelease(artRelease, c.flushRelease)
+}
+
+func (c *artCache) flushRelease() {
+	c.releaseTimer = nil
+	pending := c.releasePending
+	c.releasePending = nil
+	for _, bmp := range pending {
+		if bmp != nil {
+			releaseArtPixels(bmp)
+		}
+	}
 }
 
 // artRelease is how long a cover keeps its pixels once loaded: past the
@@ -198,6 +270,33 @@ const artRelease = time.Second
 // Failed covers retry after a short backoff, rather than remaining blank
 // until restart or making a new request on every frame while offline.
 const artRetry = 30 * time.Second
+
+// loadArt checks the disk cache on diskSem first so cached covers decode
+// immediately without waiting behind slow network fetches on netSem.
+func (c *artCache) loadArt(url string, backdrop bool) (*artwork, error) {
+	c.diskSem <- struct{}{}
+	b, kept := c.disk.read(url)
+	if kept {
+		a, err := artOf(c.disk, b, url, backdrop)
+		<-c.diskSem
+		return a, err
+	}
+	<-c.diskSem
+
+	c.netSem <- struct{}{}
+	b, err := netease.Fetch(url)
+	<-c.netSem
+	if err != nil {
+		return nil, err
+	}
+	c.diskSem <- struct{}{}
+	a, err := artOf(c.disk, b, url, backdrop)
+	if err == nil {
+		c.disk.write(url, b)
+	}
+	<-c.diskSem
+	return a, err
+}
 
 // loadArtVia reads the bytes from disk if it keeps them, and keeps those
 // it fetches.

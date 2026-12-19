@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
@@ -228,18 +229,126 @@ func familyOf(id string) string {
 // settings read.
 var readFontFile = os.ReadFile
 
-// loadFont registers the files of the font chosen, the first time it is
-// chosen: their tens of MB stay on disk for those who read another font.
-// A font that won't load leaves its family to the system's fallback.
-// The lyrics' font loads too.
+// loadFont registers all chosen interface and lyric fonts.
 func (a *app) loadFont() {
+	a.loadUIFont()
+	a.loadLyricFonts()
+}
+
+// loadUIFont registers only the fonts needed for the initial window frame.
+func (a *app) loadUIFont() {
 	s := &a.settings
-	for _, id := range []string{s.Font, s.FontLatin, s.FontJa, s.LyricFont, s.LyricFontLatin, s.LyricFontJa} {
+	for _, id := range []string{s.Font, s.FontLatin, s.FontJa} {
 		a.loadFontOf(id)
 	}
-	if a.settings.DeskFont != "" {
-		a.loadFontOf(a.settings.DeskFont)
+}
+
+// loadLyricFonts registers fonts used by Now Playing and desktop lyrics on
+// demand when those views first open.
+func (a *app) loadLyricFonts() {
+	s := &a.settings
+	for _, id := range []string{s.LyricFont, s.LyricFontLatin, s.LyricFontJa} {
+		a.loadFontOf(id)
 	}
+	if s.DeskFont != "" {
+		a.loadFontOf(s.DeskFont)
+	}
+}
+
+// preloadSecondaryFonts reads lyric and desktop-lyric font files off the main
+// thread once the home screen has settled, then registers them on the main
+// thread so opening Now Playing or desktop lyrics does not stall on disk I/O.
+func (a *app) preloadSecondaryFonts() {
+	if a.fontPreloaded || a.win == nil {
+		return
+	}
+	a.fontPreloaded = true
+	s := &a.settings
+	ids := []string{s.LyricFont, s.LyricFontLatin, s.LyricFontJa}
+	if s.DeskFont != "" {
+		ids = append(ids, s.DeskFont)
+	}
+	type pendingFont struct {
+		id       string
+		imported string
+		files    []string
+	}
+	var todo []pendingFont
+	seen := map[string]bool{}
+	for _, id := range ids {
+		f := fontOf(id)
+		if f.id == "" || a.fontsLoaded[f.id] || seen[f.id] {
+			continue
+		}
+		if f.imported == "" && len(f.files) == 0 {
+			continue
+		}
+		seen[f.id] = true
+		todo = append(todo, pendingFont{id: f.id, imported: f.imported, files: f.files})
+	}
+	if len(todo) == 0 {
+		return
+	}
+	time.AfterFunc(2*time.Second, func() {
+		dir, err := mygo.App.Path(mygo.PathResources)
+		type loadedFont struct {
+			id       string
+			imported string
+			blobs    [][]byte
+		}
+		var ready []loadedFont
+		for _, item := range todo {
+			if item.imported != "" {
+				ready = append(ready, loadedFont{id: item.id, imported: item.imported})
+				continue
+			}
+			if err != nil {
+				continue
+			}
+			blobs := make([][]byte, 0, len(item.files))
+			ok := true
+			for _, name := range item.files {
+				b, rerr := readFontFile(filepath.Join(dir, "fonts", name))
+				if rerr != nil {
+					ok = false
+					break
+				}
+				blobs = append(blobs, b)
+			}
+			if ok {
+				ready = append(ready, loadedFont{id: item.id, blobs: blobs})
+			}
+		}
+		if len(ready) == 0 {
+			return
+		}
+		a.post(func() {
+			if a.fontsLoaded == nil {
+				a.fontsLoaded = map[string]bool{}
+			}
+			for _, lf := range ready {
+				if a.fontsLoaded[lf.id] {
+					continue
+				}
+				if lf.imported != "" {
+					if rerr := registerImportedFont(lf.imported); rerr == nil {
+						a.fontsLoaded[lf.id] = true
+					}
+					continue
+				}
+				ok := true
+				for _, b := range lf.blobs {
+					if rerr := ui.RegisterFont(b, ""); rerr != nil {
+						ok = false
+						break
+					}
+				}
+				if ok {
+					a.fontsLoaded[lf.id] = true
+				}
+			}
+		})
+	})
 }
 
 func (a *app) loadFontOf(id string) {

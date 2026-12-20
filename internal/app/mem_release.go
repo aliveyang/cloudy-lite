@@ -48,16 +48,18 @@ const (
 
 // memRelease is when memory last went back, and the release on its way.
 type memRelease struct {
-	t          *time.Timer
-	pending    bool
-	worth      uint64 // the least memory the release on its way needs to get back; 0, any
-	last       time.Time
-	count      int         // how many times memory went back, for the mem scene
-	quiet      *time.Timer // the next look for memory piled up
-	quietGen   int         // drops a quiet tick overtaken by another
-	hushed     bool        // hidden to the tray: no look until shown
-	trayHidden bool
-	trayOnly   bool // the release on its way is only for a hidden tray
+	t           *time.Timer
+	pending     bool
+	worth       uint64 // the least memory the release on its way needs to get back; 0, any
+	last        time.Time
+	count       int         // how many times memory went back, for the mem scene
+	quiet       *time.Timer // the next look for memory piled up
+	quietGen    int         // drops a quiet tick overtaken by another
+	hushed      bool        // hidden to the tray: no look until shown
+	trayHidden  bool
+	trayOnly    bool        // the release on its way is only for a hidden tray
+	trayHard    *time.Timer // L2 hard eviction timer after tray warm window expires
+	trayHardGen int         // drops a stale L2 eviction timer when shown again
 }
 
 // releaseSoon gives back the memory of a view just gone, once
@@ -185,22 +187,69 @@ func (a *app) wakeQuiet() {
 }
 
 // releaseHidden lets go of what a hidden window has no use for, then gives
-// the memory back: hidden to the tray, the covers asked for least recently
-// beyond hiddenArtLimit too, as it may stay hidden for hours.
+// the memory back. Hidden to the tray, caches stay warm for trayWarmDelay
+// (L1) so quick restores reopen menus and playlists instantaneously; once
+// that warm window expires (or immediately when TrayWarmMin < 0), L2 hard
+// eviction trims covers down to hiddenArtLimit and drops non-active pages.
 func (a *app) releaseHidden(tray bool) {
 	if tray {
-		a.art.setHidden(true)
 		a.mem.trayHidden = true
 		a.hushQuiet()
-		a.trimPageCachesHard()
-		a.art.sweepGone()
-		for i := range a.filteredPlaylists {
-			if i != a.playlistFilter {
-				a.filteredPlaylists[i] = nil
-			}
-		}
-	} else {
 		a.trimPageCaches()
+		a.trimAutoCache()
+		a.releaseAfter(hiddenDelay, 0)
+		warm := a.settings.trayWarmDelay()
+		if warm <= 0 {
+			a.releaseHiddenHard()
+			return
+		}
+		a.scheduleTrayHard(warm)
+		return
+	}
+	a.trimPageCaches()
+	a.trimAutoCache()
+	a.releaseAfter(hiddenDelay, 0)
+}
+
+func (a *app) scheduleTrayHard(d time.Duration) {
+	a.cancelTrayHard()
+	a.mem.trayHardGen++
+	gen := a.mem.trayHardGen
+	if a.win == nil {
+		return
+	}
+	a.mem.trayHard = time.AfterFunc(d, func() {
+		mygo.RunOnMain(func() {
+			if gen != a.mem.trayHardGen || !a.mem.trayHidden {
+				return
+			}
+			a.mem.trayHard = nil
+			a.releaseHiddenHard()
+		})
+	})
+}
+
+func (a *app) cancelTrayHard() {
+	a.mem.trayHardGen++
+	if a.mem.trayHard != nil {
+		a.mem.trayHard.Stop()
+		a.mem.trayHard = nil
+	}
+}
+
+// releaseHiddenHard performs L2 eviction for a window that has stayed
+// hidden in the tray past the warm window.
+func (a *app) releaseHiddenHard() {
+	if !a.mem.trayHidden {
+		return
+	}
+	a.art.setHidden(true)
+	a.trimPageCachesHard()
+	a.art.sweepGone()
+	for i := range a.filteredPlaylists {
+		if i != a.playlistFilter {
+			a.filteredPlaylists[i] = nil
+		}
 	}
 	a.trimAutoCache()
 	a.releaseAfter(hiddenDelay, 0)

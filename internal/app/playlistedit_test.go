@@ -29,6 +29,7 @@ func editTestApp() *app {
 		{ID: 1, Name: "一张相片", Artists: []netease.Artist{{Name: "林宥嘉"}}, Duration: 200000},
 		{ID: 2, Name: "宝船", Artists: []netease.Artist{{Name: "DOUDOU"}}, Duration: 200000},
 	}}
+	a.markPlaylistFull(10, true)
 	a.route = route{page: pagePlaylist, id: 10}
 	return a
 }

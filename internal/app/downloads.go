@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo"
 
@@ -22,6 +23,9 @@ import (
 
 // fetchDownload saves a song; tests replace it.
 var fetchDownload = download.FetchAs
+
+// downloadsSaveMu serializes writes of downloads.json across goroutines.
+var downloadsSaveMu sync.Mutex
 
 // downloadLayout is how downloads go in the download folder, as the
 // settings say (#83).
@@ -143,21 +147,110 @@ func (a *app) setDownloadFolder(dir string) {
 }
 
 // loadDownloads reads what was saved, and, when asked, reads the folder too
-// for files put there by hand. A missing or broken index is rebuilt from the
-// folder rather than taking the songs away.
+// for files put there by hand. On live windows it runs disk I/O off the main
+// thread so opening menus never stalls on os.Stat or store reads.
 func (a *app) loadDownloads(scan bool) {
 	if a.dl.loaded && !scan {
-		return
-	}
-	dir, err := a.ensureDownloadFolder()
-	if err != nil {
-		a.dl.loaded, a.dl.err = true, "无法打开下载文件夹"
 		return
 	}
 	if a.dl.artDir == "" {
 		if cache, e := mygo.App.Path(mygo.PathCache); e == nil {
 			a.dl.artDir = filepath.Join(cache, "download-covers")
 		}
+	}
+	if a.win != nil && !scan {
+		if a.dl.loading {
+			return
+		}
+		a.dl.loading = true
+		dir := a.downloadFolder()
+		store := a.downloadStore()
+		gen := a.dl.scanGen
+		go func() {
+			dirErr := os.MkdirAll(dir, 0o755)
+			if dirErr != nil {
+				a.post(func() {
+					a.dl.loading = false
+					a.dl.loaded, a.dl.err = true, "无法打开下载文件夹"
+					a.flushDownloadsLoaded()
+				})
+				return
+			}
+			_, statErr := os.Stat(store.Path)
+			missing := os.IsNotExist(statErr)
+			items, err := store.Load()
+			broken := err != nil && !os.IsNotExist(err)
+			if broken {
+				items = nil
+			}
+			if !broken && !missing {
+				items = existingDownloads(items)
+				sortDownloads(items)
+			}
+			a.post(func() {
+				a.dl.loading = false
+				if gen != a.dl.scanGen || a.dl.loaded {
+					return
+				}
+				a.dl.err = ""
+				if broken || missing {
+					a.scanDownloadsLater(dir, items)
+					a.flushDownloadsLoaded()
+					return
+				}
+				a.dl.items = items
+				a.noteDownloads()
+				a.dl.loaded = true
+				a.fixDownloads()
+				a.flushDownloadsLoaded()
+			})
+		}()
+		return
+	}
+	a.loadDownloadsNow(scan)
+}
+
+// whenDownloadsLoaded runs fn once the index is in memory. On a live window
+// the click returns at once and fn follows the background load.
+func (a *app) whenDownloadsLoaded(fn func()) {
+	if a.dl.loaded {
+		fn()
+		return
+	}
+	a.dl.afterLoad = append(a.dl.afterLoad, fn)
+	if a.win == nil {
+		a.loadDownloadsNow(false)
+		a.flushDownloadsLoaded()
+		return
+	}
+	a.loadDownloads(false)
+}
+
+// flushDownloadsLoaded runs the actions that waited for the index.
+func (a *app) flushDownloadsLoaded() {
+	if !a.dl.loaded || len(a.dl.afterLoad) == 0 {
+		return
+	}
+	q := a.dl.afterLoad
+	a.dl.afterLoad = nil
+	for _, fn := range q {
+		fn()
+	}
+}
+
+// loadDownloadsNow is the synchronous half of loadDownloads.
+func (a *app) loadDownloadsNow(scan bool) {
+	if a.dl.artDir == "" {
+		if cache, e := mygo.App.Path(mygo.PathCache); e == nil {
+			a.dl.artDir = filepath.Join(cache, "download-covers")
+		}
+	}
+	a.dl.loading = false
+	dir, err := a.ensureDownloadFolder()
+	if err != nil {
+		a.dl.loaded, a.dl.err = true, "无法打开下载文件夹"
+		a.flushDownloadsLoaded()
+		return
 	}
 	a.dl.err = ""
 	store := a.downloadStore()
@@ -170,6 +263,7 @@ func (a *app) loadDownloads(scan bool) {
 	}
 	if scan || broken || missing {
 		a.scanDownloadsLater(dir, items)
+		a.flushDownloadsLoaded()
 		return
 	}
 	items = existingDownloads(items)
@@ -178,6 +272,7 @@ func (a *app) loadDownloads(scan bool) {
 	a.noteDownloads()
 	a.dl.loaded = true
 	a.fixDownloads()
+	a.flushDownloadsLoaded()
 }
 
 // scanDownloadsLater reads the folder away from the window, which shows
@@ -190,6 +285,7 @@ func (a *app) scanDownloadsLater(dir string, indexed []download.Item) {
 	sortDownloads(known)
 	a.dl.items, a.dl.loaded = known, true
 	a.noteDownloads()
+	a.flushDownloadsLoaded()
 	count := &scanCount{}
 	a.dl.scanned = count
 	artDir := a.dl.artDir
@@ -212,27 +308,35 @@ func (a *app) scanDownloadsLater(dir string, indexed []download.Item) {
 		for _, it := range items {
 			have[downloadPathKey(it.Path)] = true
 		}
+		extra := make([]download.Item, 0, len(a.dl.items))
 		for _, it := range a.dl.items {
 			if !have[downloadPathKey(it.Path)] && pathWithin(dir, it.Path) {
-				items = append(items, it)
+				extra = append(extra, it)
 			}
 		}
-		sortDownloads(items)
+		items = mergeDownloads(items, extra)
 		a.dl.items = items
 		a.noteDownloads()
 		a.fixDownloads()
-		if err := a.saveDownloads(); err != nil {
-			a.dl.err = "无法保存下载记录"
+		if a.win == nil {
+			if err := a.saveDownloads(); err != nil {
+				a.dl.err = "无法保存下载记录"
+			}
+		} else {
+			a.saveDownloadsAsync()
 		}
 	}
 	a.dl.scanning = gen
 	if a.win == nil {
 		// No window to come back to (tests): at once.
-		finish(run())
+		items, err := run()
+		sortDownloads(items)
+		finish(items, err)
 		return
 	}
 	go func() {
 		items, err := run()
+		sortDownloads(items)
 		a.post(func() { finish(items, err) })
 	}()
 }
@@ -383,13 +487,33 @@ func existingDownloads(items []download.Item) []download.Item {
 	return out
 }
 
+func downloadBefore(x, y download.Item) bool {
+	if x.At.Equal(y.At) {
+		return x.Path < y.Path
+	}
+	return x.At.After(y.At)
+}
+
 func sortDownloads(items []download.Item) {
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].At.Equal(items[j].At) {
-			return items[i].Path < items[j].Path
+	sort.SliceStable(items, func(i, j int) bool { return downloadBefore(items[i], items[j]) })
+}
+
+// mergeDownloads joins two lists already in sortDownloads order.
+func mergeDownloads(a, b []download.Item) []download.Item {
+	out := make([]download.Item, 0, len(a)+len(b))
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		if downloadBefore(b[j], a[i]) {
+			out = append(out, b[j])
+			j++
+		} else {
+			out = append(out, a[i])
+			i++
 		}
-		return items[i].At.After(items[j].At)
-	})
+	}
+	out = append(out, a[i:]...)
+	out = append(out, b[j:]...)
+	return out
 }
 
 // downloadPathKey compares paths as the system does: Windows ignores case,
@@ -414,9 +538,49 @@ func pathWithin(dir, path string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
+func (a *app) downloadsSaveSeqNow() uint64 {
+	v, _ := a.dl.saveSeq.Load().(uint64)
+	return v
+}
+
+func (a *app) nextDownloadsSaveSeq() uint64 {
+	seq := a.downloadsSaveSeqNow() + 1
+	a.dl.saveSeq.Store(seq)
+	return seq
+}
+
 // saveDownloads keeps the index, and says whether it could.
 func (a *app) saveDownloads() error {
-	return a.downloadStore().Save(a.dl.items)
+	store := a.downloadStore()
+	seq := a.nextDownloadsSaveSeq()
+	downloadsSaveMu.Lock()
+	defer downloadsSaveMu.Unlock()
+	if seq != a.downloadsSaveSeqNow() {
+		return nil
+	}
+	return store.Save(a.dl.items)
+}
+
+// saveDownloadsAsync writes a snapshot of the index off the main thread. A
+// snapshot overtaken by a newer save is dropped.
+func (a *app) saveDownloadsAsync() {
+	store := a.downloadStore()
+	items := slices.Clone(a.dl.items)
+	seq := a.nextDownloadsSaveSeq()
+	go func() {
+		downloadsSaveMu.Lock()
+		defer downloadsSaveMu.Unlock()
+		if seq != a.downloadsSaveSeqNow() {
+			return
+		}
+		if err := store.Save(items); err != nil {
+			a.post(func() {
+				if seq == a.downloadsSaveSeqNow() {
+					a.dl.err = "无法保存下载记录"
+				}
+			})
+		}
+	}()
 }
 
 // downloadTracks are the downloaded songs as the player queues them: each
@@ -497,16 +661,89 @@ func (a *app) downloadedFile(id int64) string {
 	return ""
 }
 
-// downloaded reports whether the song is already saved.
-func (a *app) downloaded(id int64) bool {
+// downloadedCached reports whether the in-memory index has a file for the
+// song. It does no disk I/O, for building a hovered row's actions.
+func (a *app) downloadedCached(id int64) bool {
+	if a.downloadedFile(id) != "" {
+		return true
+	}
 	for _, it := range a.dl.items {
-		if it.Track.ID == id {
+		if it.Track.ID == id && it.Path != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// downloadedOnDisk reports whether the song is saved and its file is still
+// there. Explicit single-song actions use it after the index loaded, so a
+// file deleted by hand is offered for download again.
+func (a *app) downloadedOnDisk(id int64) bool {
+	if path := a.downloadedFile(id); path != "" {
+		if _, err := os.Stat(path); err == nil {
+			return true
+		}
+	}
+	for _, it := range a.dl.items {
+		if it.Track.ID == id && it.Path != "" {
 			if _, err := os.Stat(it.Path); err == nil {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func (a *app) downloadPathCandidates(tracks []netease.Track) [][]string {
+	byID := make(map[int64][]string, len(tracks))
+	add := func(id int64, path string) {
+		if id <= 0 || path == "" {
+			return
+		}
+		for _, p := range byID[id] {
+			if p == path {
+				return
+			}
+		}
+		byID[id] = append(byID[id], path)
+	}
+	for _, tr := range tracks {
+		add(tr.ID, a.downloadedFile(tr.ID))
+	}
+	for _, it := range a.dl.items {
+		add(it.Track.ID, it.Path)
+	}
+	paths := make([][]string, len(tracks))
+	for i, tr := range tracks {
+		paths[i] = byID[tr.ID]
+	}
+	return paths
+}
+
+// checkDownloadsOnDisk checks the files of tracks off the main thread, so a
+// large batch does not stat every song on the click.
+func (a *app) checkDownloadsOnDisk(tracks []netease.Track, done func([]bool)) {
+	paths := a.downloadPathCandidates(tracks)
+	check := func() []bool {
+		have := make([]bool, len(paths))
+		for i, cands := range paths {
+			for _, p := range cands {
+				if _, err := os.Stat(p); err == nil {
+					have[i] = true
+					break
+				}
+			}
+		}
+		return have
+	}
+	if a.win == nil {
+		done(check())
+		return
+	}
+	go func() {
+		have := check()
+		a.post(func() { done(have) })
+	}()
 }
 
 // startDownload adds a song to what is downloaded, or says why it cannot.
@@ -519,8 +756,11 @@ func (a *app) startDownload(tr netease.Track) {
 		a.redraw()
 		return
 	}
-	a.loadDownloads(false)
-	if a.downloaded(tr.ID) {
+	a.whenDownloadsLoaded(func() { a.startDownloadReady(tr) })
+}
+
+func (a *app) startDownloadReady(tr netease.Track) {
+	if a.downloadedOnDisk(tr.ID) {
 		a.toast = "这首歌已经下载过了"
 		a.redraw()
 		return

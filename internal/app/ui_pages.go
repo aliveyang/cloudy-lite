@@ -389,24 +389,69 @@ func (a *app) trackRows(c *ui.Context, tracks []netease.Track, covers bool, head
 	a.trackRowsGrouped(c, tracks, nil, covers, header, footer...)
 }
 
+type trackRowsCache struct {
+	tracksPtr   *netease.Track
+	tracksLen   int
+	groupStarts []int
+	items       []int
+}
+
+// release lets go of the tracks slice, keeping only the row buffers.
+func (rc *trackRowsCache) release() {
+	rc.tracksPtr, rc.tracksLen = nil, 0
+	rc.groupStarts = rc.groupStarts[:0]
+}
+
+func (rc *trackRowsCache) matches(tracksPtr *netease.Track, tracksLen int, groups []albumGroup, trackRowLen, groupRowLen int) bool {
+	if rc.tracksPtr != tracksPtr || rc.tracksLen != tracksLen || len(rc.groupStarts) != len(groups) || trackRowLen != tracksLen || groupRowLen != len(groups) {
+		return false
+	}
+	for g := range groups {
+		if rc.groupStarts[g] != groups[g].start {
+			return false
+		}
+	}
+	return true
+}
+
+// rebuild keeps the row slices' storage and records the group starts the
+// layout was made from, so an in-place grouping change invalidates it.
+func (rc *trackRowsCache) rebuild(tracksPtr *netease.Track, tracks []netease.Track, groups []albumGroup, trackRow, groupRow []int) (items, newTrackRow, newGroupRow []int) {
+	rc.groupStarts = rc.groupStarts[:0]
+	for g := range groups {
+		rc.groupStarts = append(rc.groupStarts, groups[g].start)
+	}
+	rc.items = rc.items[:0]
+	trackRow = trackRow[:0]
+	groupRow = groupRow[:0]
+	for g, i := 0, 0; i < len(tracks); i++ {
+		if g < len(groups) && groups[g].start == i {
+			groupRow = append(groupRow, len(rc.items)+1)
+			rc.items = append(rc.items, -1-g)
+			g++
+		}
+		trackRow = append(trackRow, len(rc.items)+1)
+		rc.items = append(rc.items, i)
+	}
+	rc.tracksPtr, rc.tracksLen = tracksPtr, len(tracks)
+	return rc.items, trackRow, groupRow
+}
+
 // trackRowsGrouped lists tracks as trackRows does, each of groups, the
 // albums of a list sorted by album, under a title of its own.
 func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []albumGroup, covers bool, header func(c *ui.Context), footer ...func(c *ui.Context)) {
 	p := a.pal
 	// What each row of the list is, after the header: a song, by where it
 	// is in tracks, or the title of an album, as -1 - which.
-	items := make([]int, 0, len(tracks)+len(groups))
-	a.trackRow = a.trackRow[:0]
-	a.groupRow = a.groupRow[:0]
-	for g, i := 0, 0; i < len(tracks); i++ {
-		if g < len(groups) && groups[g].start == i {
-			a.groupRow = append(a.groupRow, len(items)+1)
-			items = append(items, -1-g)
-			g++
-		}
-		a.trackRow = append(a.trackRow, len(items)+1)
-		items = append(items, i)
+	var tracksPtr *netease.Track
+	if len(tracks) > 0 {
+		tracksPtr = &tracks[0]
 	}
+	rc := &a.rowsCache
+	if !rc.matches(tracksPtr, len(tracks), groups, len(a.trackRow), len(a.groupRow)) {
+		rc.items, a.trackRow, a.groupRow = rc.rebuild(tracksPtr, tracks, groups, a.trackRow, a.groupRow)
+	}
+	items := rc.items
 	a.shownTracks = tracks
 	batch := a.rowsBatchActive()
 	cur := a.pl.Current()

@@ -243,7 +243,11 @@ func (a *app) restoreSessionAsync() {
 			return
 		}
 		raw := string(b)
-		a.post(func() { a.applyRestoredSession(raw, s, queueGen) })
+		spots, resumeRaw := readResumeFile()
+		a.post(func() {
+			a.applyLoadedResume(spots, resumeRaw)
+			a.applyRestoredSession(raw, s, queueGen)
+		})
 	}()
 }
 

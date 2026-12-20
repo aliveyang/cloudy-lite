@@ -106,7 +106,7 @@ func (a *app) downloadedSong(tr *netease.Track) bool {
 	if tr.LocalPath != "" {
 		return a.inDownloads(tr.LocalPath)
 	}
-	return a.downloaded(tr.ID)
+	return a.downloadedCached(tr.ID)
 }
 
 // rowAddTo opens, under b, the playlists to add tr to, as 添加到歌单 of its

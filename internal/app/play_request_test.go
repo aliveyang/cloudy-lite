@@ -94,6 +94,28 @@ func TestPlaylistLoadingToShowPlays(t *testing.T) {
 	}
 }
 
+// A cached or stage-1 playlist is only a picture: pressing play waits for the
+// complete answer before replacing the queue.
+func TestPartialPlaylistWaitsForCompleteAnswer(t *testing.T) {
+	a := newTestApp()
+	a.pl.PlayQueue([]netease.Track{missing(t, -20)}, 0)
+	a.playlists[7] = &netease.Playlist{ID: 7, Tracks: []netease.Track{missing(t, -10)}}
+	a.markPlaylistFull(7, false)
+	a.loadingPl[7] = true
+	a.loadPlaylist(7, true)
+	if playsNow(a) != -20 {
+		t.Fatal("the partial snapshot replaced the queue")
+	}
+	full := &netease.Playlist{ID: 7, Tracks: []netease.Track{missing(t, -10), missing(t, -30)}}
+	a.playlistAnswered(a.accountGen, 7, full, nil)
+	if got := playsNow(a); got != -10 {
+		t.Fatalf("plays %d, want the complete playlist", got)
+	}
+	if len(a.pl.Queue()) != 2 {
+		t.Fatalf("queued %d songs, want the complete playlist", len(a.pl.Queue()))
+	}
+}
+
 // Asking for a playlist and a radio, the later wins, whichever answers last.
 func TestPlaylistAndRadioLaterWins(t *testing.T) {
 	a := newTestApp()

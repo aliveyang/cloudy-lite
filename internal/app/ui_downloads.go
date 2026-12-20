@@ -13,6 +13,10 @@ func (a *app) downloadsPage(c *ui.Context) {
 		a.loadDownloads(false)
 	}
 	tracks := a.downloadTracks()
+	if a.dl.loading && len(tracks) == 0 {
+		a.centered(c, "正在读取下载列表…", nil)
+		return
+	}
 	if a.dl.err != "" && len(tracks) == 0 && a.dl.queue.running == nil {
 		a.centered(c, a.dl.err, func() { a.loadDownloads(true) })
 		return

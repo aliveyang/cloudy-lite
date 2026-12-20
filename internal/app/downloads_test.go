@@ -23,6 +23,69 @@ func testDownloadApp(t *testing.T) *app {
 	return a
 }
 
+// An action asked for before the index was read runs once it is in memory.
+func TestWhenDownloadsLoadedRunsAfterIndexRead(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.DownloadFolder = t.TempDir()
+	a.dl.index = filepath.Join(t.TempDir(), "downloads.json")
+	have := filepath.Join(a.settings.DownloadFolder, "a.mp3")
+	if err := os.WriteFile(have, []byte("ID3"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.downloadStore().Save([]download.Item{{Track: netease.Track{ID: 5, Name: "A"}, Path: have}}); err != nil {
+		t.Fatal(err)
+	}
+	ran := false
+	a.whenDownloadsLoaded(func() {
+		ran = true
+		if !a.dl.loaded || !a.downloadedOnDisk(5) {
+			t.Fatalf("callback ran before the index loaded: loaded=%v items=%d", a.dl.loaded, len(a.dl.items))
+		}
+	})
+	if !ran {
+		t.Fatal("callback did not run")
+	}
+}
+
+// Batch actions check file existence from the list, not only the song ids.
+func TestCheckDownloadsOnDiskReportsExistingFiles(t *testing.T) {
+	a := testDownloadApp(t)
+	have := filepath.Join(t.TempDir(), "have.mp3")
+	gone := filepath.Join(t.TempDir(), "gone.mp3")
+	if err := os.WriteFile(have, []byte("ID3"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.dl.items = []download.Item{
+		{Track: netease.Track{ID: 1}, Path: have},
+		{Track: netease.Track{ID: 2}, Path: gone},
+	}
+	a.noteDownloads()
+	var got []bool
+	a.checkDownloadsOnDisk([]netease.Track{{ID: 1}, {ID: 2}, {ID: 3}}, func(have []bool) { got = have })
+	if len(got) != 3 || !got[0] || got[1] || got[2] {
+		t.Fatalf("existing files %v", got)
+	}
+}
+
+// The scan sorts in its goroutine and merges what arrived meanwhile without
+// sorting again on the main thread.
+func TestMergeDownloadsKeepsSortedOrder(t *testing.T) {
+	at := time.Now()
+	scanned := []download.Item{{Path: "a", At: at}, {Path: "c", At: at.Add(-2 * time.Second)}}
+	extra := []download.Item{{Path: "b", At: at}, {Path: "d", At: at.Add(-time.Second)}}
+	got := mergeDownloads(scanned, extra)
+	want := []string{"a", "b", "d", "c"}
+	if len(got) != len(want) {
+		t.Fatalf("merged %d items, want %d", len(got), len(want))
+	}
+	for i, path := range want {
+		if got[i].Path != path {
+			t.Fatalf("merged order %v, want %v", got, want)
+		}
+	}
+}
+
 // A song downloaded from NetEase plays from the file, though the account
 // could no longer stream it.
 func TestDownloadedTracksPlayLocally(t *testing.T) {

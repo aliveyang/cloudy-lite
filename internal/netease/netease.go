@@ -380,6 +380,14 @@ func PlaylistSummary(id int64) (*Playlist, error) {
 // PlaylistDetail returns a playlist with up to playlistTrackLimit of its
 // tracks.
 func PlaylistDetail(id int64) (*Playlist, error) {
+	return PlaylistDetailStream(id, nil)
+}
+
+// PlaylistDetailStream fetches playlist id in two stages: once /api/v6/playlist/detail
+// returns, onInitial (if non-nil) is invoked immediately with the initial tracks
+// using optimistic playability so the UI can paint without waiting for batched
+// SongDetails; the full playlist with authoritative eapi privileges is then returned.
+func PlaylistDetailStream(id int64, onInitial func(*Playlist)) (*Playlist, error) {
 	var res struct {
 		Playlist   Playlist    `json:"playlist"`
 		Privileges []Privilege `json:"privileges"`
@@ -390,6 +398,20 @@ func PlaylistDetail(id int64) (*Playlist, error) {
 	}
 	p := &res.Playlist
 	withPrivileges(p.Tracks, res.Privileges)
+	if onInitial != nil && len(p.Tracks) > 0 {
+		snap := *p
+		snap.Tracks = slices.Clone(p.Tracks)
+		// Optimistic display: v6/detail privileges can misreport VIP songs as
+		// unplayable until eapi SongDetails arrives. Mark them playable for the
+		// brief window before stage 2 resolves authoritative privileges.
+		for i := range snap.Tracks {
+			if !snap.Tracks[i].Playable() {
+				opt := Privilege{ID: snap.Tracks[i].ID, Pl: 128000, St: 0}
+				snap.Tracks[i].Privilege = &opt
+			}
+		}
+		onInitial(&snap)
+	}
 	// Its privileges mark VIP songs as taken down that a subscriber may
 	// play, as Stan's: the songs' details say right. Long playlists list
 	// only their first tracks in full, the rest by id: one round of

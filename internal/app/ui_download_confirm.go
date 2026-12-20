@@ -36,11 +36,19 @@ func (a *app) confirmDownload(chosen []netease.Track, album string) {
 	if len(chosen) == 0 {
 		return
 	}
-	a.loadDownloads(false)
+	tracks := append([]netease.Track(nil), chosen...)
+	a.whenDownloadsLoaded(func() {
+		a.checkDownloadsOnDisk(tracks, func(have []bool) {
+			a.showDownloadConfirm(tracks, album, have)
+		})
+	})
+}
+
+func (a *app) showDownloadConfirm(chosen []netease.Track, album string, have []bool) {
 	d := downloadConfirm{open: true, chosen: len(chosen), album: album}
-	for _, tr := range chosen {
+	for i, tr := range chosen {
 		switch {
-		case tr.LocalPath != "" || a.downloaded(tr.ID):
+		case tr.LocalPath != "" || have[i]:
 			d.have++
 		case a.downloadPending(tr.ID):
 			d.pending++

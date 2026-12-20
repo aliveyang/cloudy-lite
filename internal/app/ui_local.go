@@ -19,6 +19,10 @@ func (a *app) localPage(c *ui.Context) {
 			"添加存放音乐的文件夹后，Cloudy 会读取其中支持的音频（包括子文件夹），按歌手、专辑整理，文件夹有变化时自动更新。")
 		return
 	}
+	if a.lib.loading && len(a.lib.tracks) == 0 {
+		a.centered(c, "正在读取本地音乐…", nil)
+		return
+	}
 	tracks := a.lib.tracks
 	if scanning, _, _ := a.scanningLibrary(); scanning && len(tracks) == 0 {
 		a.centered(c, a.libraryScanText(c), nil)

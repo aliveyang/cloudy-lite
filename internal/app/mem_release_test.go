@@ -205,8 +205,9 @@ func TestTraySongReleaseKeepsQueuedRelease(t *testing.T) {
 	}
 }
 
-// Hidden to the tray, pages but the one showing, what loads and the liked
-// songs go, and so do searches but the one showing.
+// Hidden to the tray, L1 keeps recent pages warm during the configured warm
+// window; L2 hard eviction (on expiry or when TrayWarmMin < 0) drops pages
+// except the one showing, liked songs and what loads.
 func TestReleaseHiddenTrimsPagesHard(t *testing.T) {
 	a := newTestApp()
 	a.route = route{page: pagePlaylist, id: 1}
@@ -214,21 +215,30 @@ func TestReleaseHiddenTrimsPagesHard(t *testing.T) {
 	a.playlists[2] = &netease.Playlist{ID: 2, SpecialType: 5}
 	a.loadingPl[3] = true
 	a.playlists[3] = &netease.Playlist{ID: 3}
-	for id := int64(10); id < 20; id++ {
+	for id := int64(10); id < 15; id++ {
 		a.playlists[id] = &netease.Playlist{ID: id}
 	}
+	// L1 warm hide keeps cached playlists within the normal cap.
 	a.releaseHidden(true)
+	if a.playlists[10] == nil {
+		t.Fatal("L1 warm tray hide evicted a recent playlist prematurely")
+	}
 
+	// L2 hard eviction drops non-active playlists.
+	a.releaseHiddenHard()
 	if a.playlists[1] == nil || a.playlists[2] == nil || a.playlists[3] == nil {
 		t.Fatal("the page showing, the liked songs or what loads went")
 	}
-	for id := int64(10); id < 20; id++ {
+	for id := int64(10); id < 15; id++ {
 		if a.playlists[id] != nil {
-			t.Fatalf("playlist %d stayed", id)
+			t.Fatalf("playlist %d stayed after L2 hard eviction", id)
 		}
 	}
+
+	// Immediate hard eviction when TrayWarmMin < 0.
 	now := route{page: pageSearch, query: "now"}
 	old := route{page: pageSearch, query: "old"}
+	a.settings.TrayWarmMin = -1
 	a.route = now
 	a.searches[now] = &searchData{}
 	a.searches[old] = &searchData{}
@@ -238,8 +248,8 @@ func TestReleaseHiddenTrimsPagesHard(t *testing.T) {
 	}
 }
 
-// Hidden to the tray, the covers beyond hiddenArtLimit go, those asked for
-// last staying.
+// Hidden to the tray, L1 keeps covers warm; L2 hard eviction trims covers
+// beyond hiddenArtLimit, those asked for last staying.
 func TestReleaseHiddenTrimsArt(t *testing.T) {
 	a := newTestApp()
 	now := time.Now()
@@ -252,8 +262,12 @@ func TestReleaseHiddenTrimsArt(t *testing.T) {
 		t.Fatalf("minimized: covers %d MB, want %d as before", a.art.size>>20, before>>20)
 	}
 	a.releaseHidden(true)
+	if a.art.size != before {
+		t.Fatalf("L1 warm tray hide: covers %d MB, want %d kept warm", a.art.size>>20, before>>20)
+	}
+	a.releaseHiddenHard()
 	if a.art.size > hiddenArtLimit {
-		t.Fatalf("hidden: covers %d MB, want at most %d", a.art.size>>20, hiddenArtLimit>>20)
+		t.Fatalf("L2 hidden: covers %d MB, want at most %d", a.art.size>>20, hiddenArtLimit>>20)
 	}
 	if a.art.art[string(rune('A'+39))] == nil {
 		t.Fatal("the cover asked for last went")
@@ -311,9 +325,11 @@ func TestArtCacheSweepsGone(t *testing.T) {
 // list the page cache holds.
 func TestPageChangeDropsShownTracks(t *testing.T) {
 	a := newTestApp()
-	a.shownTracks = []netease.Track{{ID: 1, Name: "song"}}
+	tracks := []netease.Track{{ID: 1, Name: "song"}}
+	a.shownTracks = tracks
+	a.rowsCache.tracksPtr, a.rowsCache.tracksLen = &tracks[0], len(tracks)
 	a.open(route{page: pageRecent})
-	if a.shownTracks != nil {
+	if a.shownTracks != nil || a.rowsCache.tracksPtr != nil {
 		t.Fatal("the page left kept its songs")
 	}
 }

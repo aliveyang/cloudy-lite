@@ -39,7 +39,7 @@ func (a *app) playWanted(id int64) {
 	}
 	req := a.playlistPlay.req
 	a.playlistPlay = nil
-	if pl := a.playlists[id]; pl != nil && a.acceptPlay(req) {
+	if pl := a.playlists[id]; pl != nil && a.playlistsFull[id] && a.acceptPlay(req) {
 		a.pl.PlayQueue(pl.Tracks, firstPlayable(pl.Tracks))
 	}
 }

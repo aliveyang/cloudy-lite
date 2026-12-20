@@ -56,10 +56,18 @@ func (a *app) playlistDetailsHead(pl *netease.Playlist) func(c *ui.Context, ink 
 // downloadAll queues every song of tracks the listener may play and does
 // not have yet, in their order.
 func (a *app) downloadAll(tracks []netease.Track) {
-	a.loadDownloads(false)
+	chosen := append([]netease.Track(nil), tracks...)
+	a.whenDownloadsLoaded(func() {
+		a.checkDownloadsOnDisk(chosen, func(have []bool) {
+			a.downloadAllReady(chosen, have)
+		})
+	})
+}
+
+func (a *app) downloadAllReady(tracks []netease.Track, onDisk []bool) {
 	queued, skipped, have := 0, 0, 0
-	for _, tr := range tracks {
-		if tr.LocalPath != "" || a.downloaded(tr.ID) {
+	for i, tr := range tracks {
+		if tr.LocalPath != "" || onDisk[i] {
 			skipped++
 			have++
 			continue

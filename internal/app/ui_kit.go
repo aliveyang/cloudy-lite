@@ -2,6 +2,9 @@ package app
 
 import (
 	"fmt"
+	"image"
+	"image/color"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -9,22 +12,64 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// scrollEdgeFade changes the alpha of the scrolled content itself. Narrow
-// bands blend the layer on the GPU and CPU without drawing a colored veil.
+var (
+	edgeFadeOnce      sync.Once
+	edgeFadeTopBmp    *ui.Bitmap
+	edgeFadeBottomBmp *ui.Bitmap
+)
+
+func edgeFadeBitmaps() (top, bottom *ui.Bitmap) {
+	edgeFadeOnce.Do(func() {
+		const h = 34
+		topImg := image.NewNRGBA(image.Rect(0, 0, 1, h))
+		botImg := image.NewNRGBA(image.Rect(0, 0, 1, h))
+		for y := range h {
+			// Alpha fades smoothly from opaque at the edge to transparent inward.
+			t := easeRange(float32(y)+0.5, 0, h)
+			aTop := uint8((1 - t) * 255)
+			aBot := uint8(t * 255)
+			topImg.SetNRGBA(0, y, color.NRGBA{R: 255, G: 255, B: 255, A: aTop})
+			botImg.SetNRGBA(0, y, color.NRGBA{R: 255, G: 255, B: 255, A: aBot})
+		}
+		edgeFadeTopBmp = ui.NewBitmap(topImg)
+		edgeFadeBottomBmp = ui.NewBitmap(botImg)
+	})
+	return edgeFadeTopBmp, edgeFadeBottomBmp
+}
+
+// scrollEdgeFade softens the top and bottom edges of a scrolled list using
+// pre-generated 1x34 gradient textures (2 draws instead of 48 band slices)
+// when a solid background color is provided.
 type scrollEdgeFade struct {
 	depth, top, bottom float32
+	bg                 ui.Color
 }
 
 func (scrollEdgeFade) EffectMargin() ui.Point { return ui.Point{} }
 
 func (f scrollEdgeFade) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
 	scale := p.Scale()
+	edge := min(f.depth, box.H/4)
+	if f.bg.A > 0 {
+		src := ui.Rect{X: inset.X, Y: inset.Y, W: box.W * scale, H: box.H * scale}
+		p.ImageRegion(content, src, box, ui.ImageOptions{Tint: white})
+		topBmp, botBmp := edgeFadeBitmaps()
+		gradSrc := ui.Rect{X: 0, Y: 0, W: 1, H: 34}
+		if f.top > 0 && topBmp != nil {
+			dst := ui.Rect{X: box.X, Y: box.Y, W: box.W, H: edge}
+			p.ImageRegion(topBmp, gradSrc, dst, ui.ImageOptions{Tint: f.bg.Alpha(f.top)})
+		}
+		if f.bottom > 0 && botBmp != nil {
+			dst := ui.Rect{X: box.X, Y: box.Y + box.H - edge, W: box.W, H: edge}
+			p.ImageRegion(botBmp, gradSrc, dst, ui.ImageOptions{Tint: f.bg.Alpha(f.bottom)})
+		}
+		return
+	}
 	draw := func(from, to, alpha float32) {
 		src := ui.Rect{X: inset.X, Y: inset.Y + from*scale, W: box.W * scale, H: (to - from) * scale}
 		dst := ui.Rect{X: box.X, Y: box.Y + from, W: box.W, H: to - from}
 		p.ImageRegion(content, src, dst, ui.ImageOptions{Tint: white.Alpha(alpha)})
 	}
-	edge := min(f.depth, box.H/4)
 	top, bottom := float32(0), box.H
 	if f.top > 0 {
 		top = edge
@@ -33,7 +78,7 @@ func (f scrollEdgeFade) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitm
 		bottom -= edge
 	}
 	draw(top, bottom, 1)
-	const bands = 24
+	const bands = 8
 	for i := range bands {
 		from, to := edge*float32(i)/bands, edge*float32(i+1)/bands
 		alpha := easeRange((from+to)/2, 0, edge)

@@ -328,8 +328,8 @@ func (a *app) menuOverlay(c *ui.Context) {
 							m.sub, m.query = nil, ""
 						}
 						menuLine(c.Key("back-line"), ink)
-						a.menuSearch(c, ink)
-						ui.Scroll(c.Key("menu-list")).MaxHeight(menuListHeight).Gap(1).Children(func() { a.menuGroups(c, matching(sub.sub, m.query), max(slot, menuIcon), ink) })
+						matched := a.menuSearch(c, ink, sub.sub)
+						ui.Scroll(c.Key("menu-list")).MaxHeight(menuListHeight).Gap(1).Children(func() { a.menuGroups(c, matched, max(slot, menuIcon), ink) })
 					})
 					return
 				}
@@ -341,8 +341,8 @@ func (a *app) menuOverlay(c *ui.Context) {
 						m.head(c, ink)
 						menuLine(c.Key("head-line"), ink)
 					}
-					a.menuSearch(c, ink)
-					groups, slot := matching(m.groups, m.query), menuSlot(m.groups)
+					groups := a.menuSearch(c, ink, m.groups)
+					slot := menuSlot(m.groups)
 					if room := m.room(h); menuRows(m.groups) > room {
 						ui.Scroll(c.Key("menu-groups")).MaxHeight(room).Gap(1).Children(func() { a.menuGroups(c, groups, slot, ink) })
 					} else {
@@ -366,12 +366,12 @@ func (a *app) menuHeld(el ui.Element) bool {
 	return a.menu.source != 0 && a.menu.source == el.ID() && a.menu.open
 }
 
-// menuSearch searches a long list of the menu open, as of the playlists to
-// add a song to; a list that finds nothing says so.
-func (a *app) menuSearch(c *ui.Context, ink paneInk) {
+// menuSearch searches a long list of the menu open, returning the filtered
+// groups once per frame so callers do not run matching twice.
+func (a *app) menuSearch(c *ui.Context, ink paneInk, listed [][]menuAction) [][]menuAction {
 	m := &a.menu
 	if !m.searchable() {
-		return
+		return matching(listed, m.query)
 	}
 	field := ui.Row(c.Key("menu-search-row")).Height(32).Margin(0, 2, 6, 2).PaddingX(10).Gap(7).Radius(14).AlignItems(ui.Center).Background(ink.hover)
 	field.Children(func() {
@@ -382,9 +382,11 @@ func (a *app) menuSearch(c *ui.Context, ink paneInk) {
 			m.query = ""
 		}
 	})
-	if len(matching(m.listed(), m.query)) == 0 {
+	matched := matching(listed, m.query)
+	if len(matched) == 0 {
 		ui.Text(c.Key("menu-search-none"), "没有找到").FontSize(12.5).TextColor(ink.muted).Padding(10, 12)
 	}
+	return matched
 }
 
 // menuGroups lists groups in the menu, a line between them; slot is the

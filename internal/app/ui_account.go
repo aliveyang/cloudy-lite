@@ -92,6 +92,7 @@ func (a *app) signedIn(prof *netease.Profile) {
 		a.featured, a.charts = nil, nil
 		if !isolatedProfile {
 			a.clearStartupCache()
+			a.clearPlaylistCache()
 		}
 	} else {
 		a.liked = nil
@@ -105,14 +106,19 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.myAlbums, a.myAlbumsErr, a.myAlbumsBusy = nil, "", false
 	a.cloud = cloudState{}
 	a.likedPrograms, a.askedPrograms = nil, nil
-	// What the listener may play, and follows, changed: load the pages
-	// again.
-	a.playlists = map[int64]*netease.Playlist{}
+	// Preserve already-loaded playlists on same-account boot so SWR cached
+	// pages do not flash back to skeletons when account restore completes.
+	if !sameAsCache || a.playlists == nil {
+		a.playlists = map[int64]*netease.Playlist{}
+		a.playlistsFull = map[int64]bool{}
+	}
 	a.loadingPl = map[int64]bool{}
 	a.plErr = map[int64]string{}
-	a.artists, a.albums, a.users, a.podcasts = map[int64]*artistData{}, map[int64]*albumData{}, map[int64]*userData{}, map[int64]*podcastData{}
-	a.podcastTab = &podcastTab{}
-	a.searches = map[route]*searchData{}
+	if !sameAsCache {
+		a.artists, a.albums, a.users, a.podcasts = map[int64]*artistData{}, map[int64]*albumData{}, map[int64]*userData{}, map[int64]*podcastData{}
+		a.podcastTab = &podcastTab{}
+		a.searches = map[route]*searchData{}
+	}
 	a.load(a.route)
 	a.loadHome()
 	if prof == nil {
@@ -225,6 +231,7 @@ func (a *app) closeLoginSoon(gen int) {
 func (a *app) signOut() {
 	a.login.gen++
 	a.clearStartupCache()
+	a.clearPlaylistCache()
 	// First, so that what signedIn(nil) loads is nobody's.
 	netease.Logout()
 	a.signedIn(nil)

@@ -33,8 +33,9 @@ type ownCover struct {
 
 // ownCovers are the covers chosen, by ownPlaylistKey or ownSongKey.
 type ownCovers struct {
-	loaded bool
-	m      map[string]ownCover
+	loaded  bool
+	loading bool
+	m       map[string]ownCover
 }
 
 func ownPlaylistKey(id int64) string { return fmt.Sprintf("playlist:%d", id) }
@@ -56,20 +57,99 @@ func (a *app) ownCoversFile() string {
 	return ""
 }
 
-// ownCoverMap reads own-covers.json the first time it is asked.
-func (a *app) ownCoverMap() map[string]ownCover {
+// preloadOwnCoversAsync reads own-covers.json off the main thread.
+func (a *app) preloadOwnCoversAsync() {
 	oc := &a.ownCovers
-	if !oc.loaded {
-		oc.loaded = true
-		oc.m = map[string]ownCover{}
-		if path := a.ownCoversFile(); path != "" {
-			if b, err := os.ReadFile(path); err == nil {
-				json.Unmarshal(b, &oc.m)
+	if oc.loaded || oc.loading {
+		return
+	}
+	path := a.ownCoversFile()
+	if path == "" {
+		a.loadOwnCoversNow()
+		return
+	}
+	oc.loading = true
+	go func() {
+		m := map[string]ownCover{}
+		if b, err := os.ReadFile(path); err == nil {
+			_ = json.Unmarshal(b, &m)
+		}
+		if m == nil {
+			m = map[string]ownCover{}
+		}
+		a.post(func() {
+			a.applyPreloadedOwnCovers(m)
+		})
+	}()
+}
+
+// applyPreloadedOwnCovers merges what the background read found, unless a
+// write already loaded the file and changed it since.
+func (a *app) applyPreloadedOwnCovers(m map[string]ownCover) {
+	a.ownCovers.loading = false
+	if a.ownCovers.loaded {
+		return
+	}
+	a.ownCovers.loaded = true
+	if a.ownCovers.m == nil {
+		a.ownCovers.m = m
+	} else {
+		for k, v := range m {
+			if _, exists := a.ownCovers.m[k]; !exists {
+				a.ownCovers.m[k] = v
 			}
 		}
+	}
+	a.reapplyOwnCovers()
+	a.redraw()
+}
+
+// loadOwnCoversNow reads own-covers.json on the calling thread. Writes use it
+// before changing the map, so they never overwrite the file with a partial map.
+func (a *app) loadOwnCoversNow() map[string]ownCover {
+	oc := &a.ownCovers
+	if oc.loaded {
 		if oc.m == nil {
 			oc.m = map[string]ownCover{}
 		}
+		return oc.m
+	}
+	m := map[string]ownCover{}
+	if path := a.ownCoversFile(); path != "" {
+		if b, err := os.ReadFile(path); err == nil {
+			_ = json.Unmarshal(b, &m)
+		}
+	}
+	if m == nil {
+		m = map[string]ownCover{}
+	}
+	oc.m = m
+	oc.loaded = true
+	oc.loading = false
+	return m
+}
+
+// reapplyOwnCovers puts the loaded covers on the song lists already in memory.
+func (a *app) reapplyOwnCovers() {
+	a.applyOwnCovers(a.dl.items)
+	if len(a.lib.items) > 0 {
+		a.setLibrary(a.lib.items)
+	}
+}
+
+// ownCoverMap reads own-covers.json the first time it is asked; on live windows
+// it preloads asynchronously to keep main-thread menu/frame builds disk-free.
+func (a *app) ownCoverMap() map[string]ownCover {
+	oc := &a.ownCovers
+	if !oc.loaded {
+		if a.win != nil {
+			a.preloadOwnCoversAsync()
+			if oc.m == nil {
+				oc.m = map[string]ownCover{}
+			}
+			return oc.m
+		}
+		return a.loadOwnCoversNow()
 	}
 	return oc.m
 }
@@ -79,7 +159,7 @@ func (a *app) saveOwnCovers() {
 	if path == "" {
 		return
 	}
-	b, err := json.MarshalIndent(a.ownCoverMap(), "", "  ")
+	b, err := json.MarshalIndent(a.loadOwnCoversNow(), "", "  ")
 	if err == nil {
 		os.MkdirAll(filepath.Dir(path), 0o700)
 		writeFileAtomic(path, b, 0o600)
@@ -190,7 +270,7 @@ func (a *app) setOwnCover(key, songPath string, b []byte, ext string) error {
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		return err
 	}
-	m := a.ownCoverMap()
+	m := a.loadOwnCoversNow()
 	was, had := m[key]
 	oc := ownCover{Path: path}
 	if had {
@@ -208,7 +288,7 @@ func (a *app) setOwnCover(key, songPath string, b []byte, ext string) error {
 // resetOwnCover gives back the cover under key that NetEase or the file
 // had.
 func (a *app) resetOwnCover(key, songPath string) {
-	m := a.ownCoverMap()
+	m := a.loadOwnCoversNow()
 	oc, ok := m[key]
 	if !ok {
 		return
@@ -250,7 +330,7 @@ func (a *app) ownCoversChanged(songPath string) {
 		a.saveDownloads()
 		if len(a.lib.items) > 0 {
 			a.setLibrary(a.lib.items)
-			a.libraryStore().Save(a.lib.items)
+			_ = a.saveLibrary(a.lib.items)
 		}
 	}
 	a.redraw()

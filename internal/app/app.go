@@ -149,19 +149,21 @@ type app struct {
 	homeGen           int       // counts loads of the home page, to drop what an old one gives
 	homeAt            time.Time // when what the home page shows was asked for
 
-	playlists  map[int64]*netease.Playlist
-	loadingPl  map[int64]bool
-	plErr      map[int64]string
-	artists    map[int64]*artistData
-	artistTab  int // what an artist's page lists: artistHot, artistLatest, artistAlbums or artistEvents
-	albums     map[int64]*albumData
-	users      map[int64]*userData
-	podcasts   map[int64]*podcastData
-	podcastTab *podcastTab // the podcasts tab's lists
-	trackList  ui.ListState
-	trackRow   []int // the row of trackList each song shown is at
-	groupRow   []int // the row of trackList each album's title is at, sorted by album
-	batch      batchSelection
+	playlists     map[int64]*netease.Playlist
+	playlistsFull map[int64]bool // loaded from a complete answer, not cache or stage 1
+	loadingPl     map[int64]bool
+	plErr         map[int64]string
+	artists       map[int64]*artistData
+	artistTab     int // what an artist's page lists: artistHot, artistLatest, artistAlbums or artistEvents
+	albums        map[int64]*albumData
+	users         map[int64]*userData
+	podcasts      map[int64]*podcastData
+	podcastTab    *podcastTab // the podcasts tab's lists
+	trackList     ui.ListState
+	trackRow      []int // the row of trackList each song shown is at
+	groupRow      []int // the row of trackList each album's title is at, sorted by album
+	rowsCache     trackRowsCache
+	batch         batchSelection
 	// Where the page and the sidebar are scrolled, kept while Now Playing
 	// covers them, unbuilt.
 	pageScroll ui.ScrollState
@@ -310,9 +312,12 @@ type app struct {
 	// are kept.
 	dl  downloadState
 	lib localLibrary
-	// The covers the listener chose for their playlists and songs.
+	// The covers and lyrics the listener chose for their playlists and songs.
 	ownCovers ownCovers
+	ownLyrics ownLyricsIndex
 	opened    *openedFiles // the songs opened with Cloudy, coming in
+	// playlistCacheEpoch drops cache reads and saves overtaken by a clear.
+	playlistCacheEpoch atomic.Value // uint64
 
 	restored     bool        // playback picked up where it was left
 	savedSession string      // the session as last kept
@@ -606,6 +611,7 @@ func Run() error {
 		a.syncDock()
 		a.win.OnShow(func() {
 			a.mem.trayHidden = false
+			a.cancelTrayHard()
 			a.wakeQuiet()
 			a.art.setHidden(false)
 			a.syncDock()
@@ -628,7 +634,9 @@ func Run() error {
 		})
 		a.win.OnRestore(func() {
 			a.mem.trayHidden = false
+			a.cancelTrayHard()
 			a.wakeQuiet()
+			a.art.setHidden(false)
 			a.redraw()
 		})
 		a.listenForDrops()

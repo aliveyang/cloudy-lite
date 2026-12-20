@@ -15,11 +15,12 @@ import (
 // fontPicker is the dialog of the fonts beyond those on offer: every
 // family of the system's, and the files the listener imports.
 type fontPicker struct {
-	open   bool
-	query  string
-	box    ui.Handle
-	scroll ui.ScrollState
-	names  []string // the system's families, read as the dialog opens
+	open    bool
+	loading bool
+	query   string
+	box     ui.Handle
+	scroll  ui.ScrollState
+	names   []string // the system's families, cached after first enumeration
 	// lyric says the font chosen is the lyrics' (settings.LyricFont),
 	// not the app's.
 	lyric bool
@@ -37,7 +38,22 @@ const fontPickerLimit = 200
 func (a *app) openFontPicker(lyric bool, lang int) {
 	p := &a.settingsView.fontPick
 	p.open, p.query, p.scroll, p.lyric, p.lang = true, "", ui.ScrollState{}, lyric, lang
-	p.names = systemFontNames()
+	if len(p.names) == 0 {
+		if a.win != nil {
+			if !p.loading {
+				p.loading = true
+				go func() {
+					names := systemFontNames()
+					a.post(func() {
+						a.settingsView.fontPick.names = names
+						a.settingsView.fontPick.loading = false
+					})
+				}()
+			}
+		} else {
+			p.names = systemFontNames()
+		}
+	}
 	a.redraw()
 }
 
@@ -99,7 +115,9 @@ func (a *app) fontPickerDialog(c *ui.Context) {
 			}
 			chosen := *a.fontSetting(p.lyric, p.lang)
 			ui.Scroll(c.Key("font-list")).Grow(1).Shrink(1).TrackScroll(&p.scroll).Padding(0, 20, 4, 20).Children(func() {
-				if len(shown) == 0 {
+				if p.loading && len(p.names) == 0 {
+					ui.Text(c, "正在读取系统字体…").FontSize(13).TextColor(ink.faint).Margin(24, 0, 0, 10)
+				} else if len(shown) == 0 {
 					ui.Text(c, "没有找到匹配的字体").FontSize(13).TextColor(ink.faint).Margin(24, 0, 0, 10)
 				}
 				for _, name := range shown {

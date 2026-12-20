@@ -1,6 +1,7 @@
 package app
 
 import (
+	"reflect"
 	"runtime"
 	"sync"
 	"time"
@@ -36,9 +37,11 @@ func (a *app) view(c *ui.Context) {
 	}()
 	// Poll quietly while the real window is open. Testers do not start
 	// background account requests just by drawing a frame.
-	if a.win != nil && a.profile != nil {
-		a.pollPersonal(c.Now())
-		c.After(30 * time.Second)
+	if a.win != nil && a.profile != nil && !a.mem.trayHidden {
+		if gap := a.settings.pollPersonalGap(); gap > 0 {
+			a.pollPersonal(c.Now())
+			c.After(gap)
+		}
 	}
 	t := *c.Theme()
 	a.pal = paletteFor(&t)
@@ -241,6 +244,7 @@ func (a *app) show(r route) {
 	// The page left keeps its songs no longer: shownTracks shares the list
 	// the page cache holds, which may go before the next page lists one.
 	a.shownTracks = nil
+	a.rowsCache.release()
 	a.route = r
 	if r.page == pageSearch {
 		a.query, a.searched = r.query, r
@@ -364,7 +368,11 @@ func (a *app) sidebar(c *ui.Context, foreground float32) {
 			top := easeRange(a.navScroll.Y, 0, 16)
 			bottom := easeRange(a.navScroll.MaxY-a.navScroll.Y, 0, 16)
 			if top > 0 || bottom > 0 {
-				nav.Effect(scrollEdgeFade{depth: 34, top: top, bottom: bottom})
+				bg := a.sideColor
+				if bg.A == 0 {
+					bg = a.pal.sidebar
+				}
+				nav.Effect(scrollEdgeFade{depth: 34, top: top, bottom: bottom, bg: bg})
 			}
 			nav.Children(func() {
 				a.sideList(c)
@@ -695,7 +703,7 @@ func dailyRenewed(loaded, now time.Time) bool {
 func (a *app) loadPlaylist(id int64, thenPlay bool) {
 	if thenPlay {
 		a.playlistPlay = &playlistPlay{id, a.requestPlay()}
-		if a.playlists[id] != nil {
+		if a.playlists[id] != nil && a.playlistsFull[id] {
 			a.playWanted(id)
 			return
 		}
@@ -703,14 +711,35 @@ func (a *app) loadPlaylist(id int64, thenPlay bool) {
 	a.askPlaylist(id)
 }
 
+func (a *app) markPlaylistFull(id int64, full bool) {
+	if a.playlistsFull == nil {
+		a.playlistsFull = map[int64]bool{}
+	}
+	if full {
+		a.playlistsFull[id] = true
+	} else {
+		delete(a.playlistsFull, id)
+	}
+}
+
+func (a *app) dropPlaylist(id int64) {
+	delete(a.playlists, id)
+	delete(a.playlistsFull, id)
+}
+
 // askPlaylist asks for playlist id, unless it is on its way or came a moment
-// ago.
+// ago. When not in memory yet, it loads any local SWR shard off the main thread
+// while refreshing from NetEase in parallel (two-stage streaming when live).
 func (a *app) askPlaylist(id int64) {
 	if a.isLikedPlaylist(id) && (len(a.likeEdits) != 0 || a.likeBatches != 0) && !a.wantsPlaylist(id) {
 		return
 	}
-	if a.playlists[id] != nil && time.Since(a.playlistAt[id]) < personalRefreshGap {
+	if a.playlists[id] != nil && time.Since(a.playlistAt[id]) < a.settings.focusRefreshGap() && (!a.wantsPlaylist(id) || a.playlistsFull[id]) {
+		a.playWanted(id)
 		return
+	}
+	if a.playlists[id] == nil {
+		a.loadPlaylistCacheAsync(id)
 	}
 	if a.loadingPl[id] {
 		return
@@ -719,13 +748,32 @@ func (a *app) askPlaylist(id int64) {
 	delete(a.plErr, id)
 	gen := a.accountGen
 	revision := a.likeRevision
+	useStream := reflect.ValueOf(fetchPlaylist).Pointer() == reflect.ValueOf(netease.PlaylistDetail).Pointer() && fetchPlaylistStream != nil
 	go func() {
-		pl, err := fetchPlaylist(id)
+		var pl *netease.Playlist
+		var err error
+		if useStream {
+			pl, err = fetchPlaylistStream(id, func(partial *netease.Playlist) {
+				a.post(func() {
+					if gen != a.accountGen || (revision != a.likeRevision && a.isLikedPlaylist(id)) {
+						return
+					}
+					// Paint stage-1 tracks immediately if nothing is shown yet.
+					if a.playlists[id] == nil {
+						a.playlists[id] = partial
+						a.markPlaylistFull(id, false)
+						delete(a.plErr, id)
+					}
+				})
+			})
+		} else {
+			pl, err = fetchPlaylist(id)
+		}
 		a.post(func() {
 			if gen == a.accountGen && revision != a.likeRevision && a.isLikedPlaylist(id) {
 				delete(a.loadingPl, id)
-				// Keep a local edit on screen; an initial load can ask again.
-				if a.playlists[id] == nil {
+				// Keep a local edit on screen; an incomplete load asks again.
+				if a.playlists[id] == nil || !a.playlistsFull[id] {
 					a.askPlaylist(id)
 				} else {
 					a.playWanted(id)
@@ -763,13 +811,18 @@ func (a *app) playlistAnswered(gen int, id int64, pl *netease.Playlist, err erro
 		if a.wantsPlaylist(id) {
 			a.playlistPlay = nil
 		}
-		a.plErr[id] = "歌单加载失败"
+		// Keep SWR cached playlist on screen if offline refresh fails.
+		if a.playlists[id] == nil {
+			a.plErr[id] = "歌单加载失败"
+		}
 		return
 	}
 	a.playlists[id] = pl
+	a.markPlaylistFull(id, true)
 	if a.playlistAt == nil {
 		a.playlistAt = map[int64]time.Time{}
 	}
 	a.playlistAt[id] = time.Now()
+	a.savePlaylistCacheAsync(pl)
 	a.playWanted(id)
 }

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -18,16 +20,18 @@ import (
 // (settings.LocalFolders): read once, kept in an index of its own, and read
 // again as the folders change.
 type localLibrary struct {
-	items  []download.Item
-	tracks []netease.Track // items as the player queues them
-	loaded bool
-	err    string
+	items   []download.Item
+	tracks  []netease.Track // items as the player queues them
+	loaded  bool
+	loading bool
+	err     string
 	// The folders being read: scanning is the scan's number while it runs,
 	// scanGen the last begun; scanned says how far it has read.
 	scanning, scanGen int
 	scanned           *scanCount
-	index             string // where the index is kept
-	artDir            string // where the covers of the files are kept
+	index             string       // where the index is kept
+	artDir            string       // where the covers of the files are kept
+	saveSeq           atomic.Value // uint64, to drop an overtaken background save
 	unwatch           []func()
 	changed           *time.Timer // a change in a folder, waiting for the rest
 }
@@ -35,6 +39,9 @@ type localLibrary struct {
 // localSettle is how long a folder has been still before it is read again:
 // a copy of an album changes it many times over.
 const localSettle = 2 * time.Second
+
+// librarySaveMu serializes writes of local-music.json across goroutines.
+var librarySaveMu sync.Mutex
 
 // libraryStore is where the library's index is kept.
 func (a *app) libraryStore() download.Store {
@@ -64,6 +71,28 @@ func (a *app) loadLibrary(scan bool) {
 		return
 	}
 	first := !a.lib.loaded
+	if first && a.win != nil {
+		if a.lib.loading {
+			return
+		}
+		a.lib.loading = true
+		store := a.libraryStore()
+		go func() {
+			items, _ := store.Load()
+			items = existingDownloads(items)
+			sortDownloads(items)
+			a.post(func() {
+				a.lib.loading = false
+				if !a.lib.loaded {
+					a.setLibrarySorted(items)
+					a.lib.loaded = true
+					a.watchLibrary()
+				}
+				a.scanLibraryLater()
+			})
+		}()
+		return
+	}
 	if first {
 		items, _ := a.libraryStore().Load()
 		a.setLibrary(existingDownloads(items))
@@ -76,6 +105,11 @@ func (a *app) loadLibrary(scan bool) {
 // setLibrary shows items, sorted as the downloads are: newest first.
 func (a *app) setLibrary(items []download.Item) {
 	sortDownloads(items)
+	a.setLibrarySorted(items)
+}
+
+// setLibrarySorted is setLibrary for items already in sortDownloads order.
+func (a *app) setLibrarySorted(items []download.Item) {
 	a.applyOwnCovers(items)
 	a.lib.items = items
 	tracks := make([]netease.Track, 0, len(items))
@@ -86,6 +120,45 @@ func (a *app) setLibrary(items []download.Item) {
 	}
 	a.lib.tracks = tracks
 	a.noteLocalFiles()
+}
+
+func (a *app) librarySaveSeqNow() uint64 {
+	v, _ := a.lib.saveSeq.Load().(uint64)
+	return v
+}
+
+func (a *app) nextLibrarySaveSeq() uint64 {
+	seq := a.librarySaveSeqNow() + 1
+	a.lib.saveSeq.Store(seq)
+	return seq
+}
+
+// saveLibrary keeps the index, and says whether it could.
+func (a *app) saveLibrary(items []download.Item) error {
+	store := a.libraryStore()
+	seq := a.nextLibrarySaveSeq()
+	librarySaveMu.Lock()
+	defer librarySaveMu.Unlock()
+	if seq != a.librarySaveSeqNow() {
+		return nil
+	}
+	return store.Save(items)
+}
+
+// saveLibraryAsync writes a snapshot off the main thread; an overtaken
+// snapshot is dropped.
+func (a *app) saveLibraryAsync(items []download.Item) {
+	store := a.libraryStore()
+	snap := slices.Clone(items)
+	seq := a.nextLibrarySaveSeq()
+	go func() {
+		librarySaveMu.Lock()
+		defer librarySaveMu.Unlock()
+		if seq != a.librarySaveSeqNow() {
+			return
+		}
+		_ = store.Save(snap)
+	}()
 }
 
 // scanLibraryLater reads the folders away from the window.
@@ -112,17 +185,24 @@ func (a *app) scanLibraryLater() {
 		if err != nil {
 			a.lib.err = "有文件夹无法读取：" + err.Error()
 		}
-		a.setLibrary(items)
-		a.libraryStore().Save(items)
+		a.setLibrarySorted(items)
+		if a.win == nil {
+			_ = a.saveLibrary(items)
+		} else {
+			a.saveLibraryAsync(items)
+		}
 		a.redraw()
 	}
 	a.lib.scanning = gen
 	if a.win == nil {
-		finish(run()) // no window to come back to (tests)
+		items, err := run() // no window to come back to (tests)
+		sortDownloads(items)
+		finish(items, err)
 		return
 	}
 	go func() {
 		items, err := run()
+		sortDownloads(items)
 		a.post(func() { finish(items, err) })
 	}()
 	a.redraw()

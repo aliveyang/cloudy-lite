@@ -77,30 +77,50 @@ var resumePath = func() (string, error) {
 	return filepath.Join(dir, "resume.json"), nil
 }
 
+// readResumeFile reads and parses resume.json off the main thread.
+func readResumeFile() (map[int64]listSpot, string) {
+	spots := map[int64]listSpot{}
+	path, err := resumePath()
+	if err != nil {
+		return spots, ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return spots, ""
+	}
+	var f resumeFile
+	if json.Unmarshal(b, &f) != nil {
+		return spots, ""
+	}
+	if f.Spots != nil {
+		spots = f.Spots
+	}
+	return spots, string(b)
+}
+
+func (a *app) applyLoadedResume(spots map[int64]listSpot, raw string) {
+	r := &a.resume
+	if r.loaded {
+		return
+	}
+	r.loaded = true
+	if spots == nil {
+		spots = map[int64]listSpot{}
+	}
+	r.spots = spots
+	if raw != "" {
+		a.setResumeSaved(raw)
+	}
+}
+
 // loadResume reads the places kept, once.
 func (a *app) loadResume() {
 	r := &a.resume
 	if r.loaded {
 		return
 	}
-	r.loaded = true
-	r.spots = map[int64]listSpot{}
-	path, err := resumePath()
-	if err != nil {
-		return
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	var f resumeFile
-	if json.Unmarshal(b, &f) != nil {
-		return
-	}
-	if f.Spots != nil {
-		r.spots = f.Spots
-	}
-	a.setResumeSaved(string(b))
+	spots, raw := readResumeFile()
+	a.applyLoadedResume(spots, raw)
 }
 
 func (a *app) resumeSaved() string {

@@ -16,9 +16,14 @@ import (
 // downloadState is the songs saved to disk, the ones on their way there,
 // and where both are kept.
 type downloadState struct {
-	items     []download.Item
-	loaded    bool
-	err       string
+	items   []download.Item
+	loaded  bool
+	loading bool
+	err     string
+	// afterLoad are explicit actions waiting for the index to be read.
+	afterLoad []func()
+	// saveSeq drops a background save overtaken by a newer one.
+	saveSeq   atomic.Value // uint64
 	queue     jobQueue[netease.Track, songKey]
 	fixed     bool   // the downloads without tags were looked at
 	artDir    string // where covers found in the folder are kept

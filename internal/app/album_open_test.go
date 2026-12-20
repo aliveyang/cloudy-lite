@@ -100,3 +100,26 @@ func TestAlbumSortAgain(t *testing.T) {
 		t.Fatalf("by album again: %d albums, %d groups", len(v.all), len(v.groups))
 	}
 }
+
+// Changing where a group starts in the same slice rebuilds the rows, not
+// only changes to the slice's address or length.
+func TestTrackRowsCacheRebuildsWhenGroupStartMoves(t *testing.T) {
+	rc := &trackRowsCache{}
+	tracks := []netease.Track{{ID: 1}, {ID: 2}, {ID: 3}}
+	groups := []albumGroup{{start: 0}, {start: 2}}
+	items, trackRow, groupRow := rc.rebuild(&tracks[0], tracks, groups, nil, nil)
+	if len(items) != 5 || len(trackRow) != 3 || len(groupRow) != 2 {
+		t.Fatalf("layout items=%v trackRow=%v groupRow=%v", items, trackRow, groupRow)
+	}
+	if !rc.matches(&tracks[0], len(tracks), groups, len(trackRow), len(groupRow)) {
+		t.Fatal("an unchanged layout did not match the cache")
+	}
+	groups[1].start = 1
+	if rc.matches(&tracks[0], len(tracks), groups, len(trackRow), len(groupRow)) {
+		t.Fatal("the cache kept a layout whose group moved in place")
+	}
+	_, trackRow, groupRow = rc.rebuild(&tracks[0], tracks, groups, trackRow, groupRow)
+	if groupRow[1] != 3 || trackRow[1] != 4 {
+		t.Fatalf("moved group rows trackRow=%v groupRow=%v", trackRow, groupRow)
+	}
+}

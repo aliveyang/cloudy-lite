@@ -49,9 +49,8 @@ func (a *app) songActionsNext(tr *netease.Track, pid int64, withNext bool) [][]m
 		}
 		return a.withCoverAction(groups, tr)
 	}
-	a.loadDownloads(false)
 	save := menuAction{label: "下载到本机", icon: iconDownload, do: func() { a.startDownload(song) }}
-	if tr.LocalPath != "" && a.inDownloads(tr.LocalPath) || tr.LocalPath == "" && a.downloaded(tr.ID) {
+	if tr.LocalPath != "" && a.inDownloads(tr.LocalPath) || tr.LocalPath == "" && a.downloadedCached(tr.ID) {
 		save = menuAction{label: "从本地删除", icon: iconTrash, danger: true, do: func() { a.confirmDeleteDownload(song) }}
 	} else if tr.LocalPath != "" {
 		// A file of the listener's own music, which NetEase knows.

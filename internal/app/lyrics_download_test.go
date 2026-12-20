@@ -528,3 +528,30 @@ func TestDownloadOwnLyrics(t *testing.T) {
 		t.Fatalf("saves %q, not the listener's own", got)
 	}
 }
+
+// Removing chosen lyrics before the background index finished must not let
+// the stale read put them back in the menu.
+func TestOwnLyricsRemovedBeforePreloadStaysRemoved(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
+	song := netease.Track{ID: 7, Name: "sample"}
+	path := ownLyricsPath(a.ownLyricsDir(), song)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("[00:01]own"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A background read started while the file was there.
+	a.ownLyrics = ownLyricsIndex{loading: true, files: map[string]bool{}}
+	snap := map[string]bool{filepath.Base(path): true}
+	a.dropOwnLyrics(song)
+	a.applyPreloadedOwnLyrics(snap)
+	if a.hasOwnLyrics(song) {
+		t.Fatal("removed lyrics came back after a stale preload")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("lyrics file stayed, stat err=%v", err)
+	}
+}

@@ -19,9 +19,16 @@ type downloadDelete struct {
 // confirmDeleteDownload asks before a file the listener downloaded leaves
 // the disk. A file playing is left until another song is chosen.
 func (a *app) confirmDeleteDownload(tr netease.Track) {
+	if tr.LocalPath != "" {
+		a.confirmDeleteDownloadReady(tr)
+		return
+	}
+	a.whenDownloadsLoaded(func() { a.confirmDeleteDownloadReady(tr) })
+}
+
+func (a *app) confirmDeleteDownloadReady(tr netease.Track) {
 	path := tr.LocalPath
 	if path == "" {
-		a.loadDownloads(false)
 		for _, it := range a.dl.items {
 			if it.Track.ID == tr.ID {
 				path = it.Path

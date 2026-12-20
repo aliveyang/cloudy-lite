@@ -2,13 +2,13 @@ package app
 
 import (
 	"bytes"
+	"container/list"
 	"encoding/binary"
 	"image"
 	"image/color"
 	"image/jpeg"
 	_ "image/png"
 	"math"
-	"slices"
 	"time"
 	"weak"
 
@@ -36,7 +36,9 @@ type artwork struct {
 // their data, which takes a fraction of the pixels. Its methods run on
 // the main thread; post runs a function there.
 type artCache struct {
-	art map[string]*artwork
+	art      map[string]*artwork
+	lru      *list.List
+	lruElems map[string]*list.Element
 	// gone are the covers dropped, for as long as something else holds
 	// them: Now Playing keeps the cover it shows, which comes back as it
 	// was rather than loading again.
@@ -69,20 +71,40 @@ const artLimit = 16 << 20
 
 func newArtCache(post func(func())) *artCache {
 	return &artCache{
-		art:     map[string]*artwork{},
-		gone:    map[string]weak.Pointer[artwork]{},
-		busy:    map[string]bool{},
-		diskSem: make(chan struct{}, 8),
-		netSem:  make(chan struct{}, 6),
-		post:    post,
-		now:     time.Now,
-		limit:   artLimit,
+		art:      map[string]*artwork{},
+		lru:      list.New(),
+		lruElems: map[string]*list.Element{},
+		gone:     map[string]weak.Pointer[artwork]{},
+		busy:     map[string]bool{},
+		diskSem:  make(chan struct{}, 8),
+		netSem:   make(chan struct{}, 6),
+		post:     post,
+		now:      time.Now,
+		limit:    artLimit,
 	}
 }
 
-// add keeps a cover, and drops those asked for least recently once the
-// covers take more than the limit, down to three quarters of it, so that
-// it sorts them seldom. Those showing were asked for last, and stay.
+func (c *artCache) touchLRU(key string) {
+	if c.lru == nil {
+		c.lru = list.New()
+		c.lruElems = map[string]*list.Element{}
+	}
+	if el, ok := c.lruElems[key]; ok {
+		c.lru.MoveToFront(el)
+		return
+	}
+	c.lruElems[key] = c.lru.PushFront(key)
+}
+
+func (c *artCache) removeLRU(key string) {
+	if el, ok := c.lruElems[key]; ok {
+		c.lru.Remove(el)
+		delete(c.lruElems, key)
+	}
+}
+
+// add keeps a cover, and drops those asked for least recently in O(1) once the
+// covers take more than the limit, down to three quarters of it.
 func (c *artCache) add(key string, a *artwork) {
 	// The covers let go of are swept now and then, not only once the cache
 	// is over its limit: browsing for hours leaves thousands of them.
@@ -94,29 +116,30 @@ func (c *artCache) add(key string, a *artwork) {
 	}
 	c.art[key] = a
 	c.size += a.size
+	c.touchLRU(key)
 	if c.size <= c.limit {
 		return
 	}
 	c.trim(c.limit * 3 / 4)
 }
 
-// trim drops the covers asked for least recently until those kept take
-// no more than target bytes.
+// trim drops the covers asked for least recently in O(1) per eviction until
+// those kept take no more than target bytes.
 func (c *artCache) trim(target int) {
 	c.sweepGone()
-	keys := make([]string, 0, len(c.art))
-	for key := range c.art {
-		keys = append(keys, key)
+	if c.lru == nil {
+		return
 	}
-	slices.SortFunc(keys, func(x, y string) int { return c.art[x].used.Compare(c.art[y].used) })
-	for _, key := range keys {
-		if c.size <= target {
-			break
+	for c.size > target && c.lru.Len() > 0 {
+		el := c.lru.Back()
+		key := el.Value.(string)
+		c.lru.Remove(el)
+		delete(c.lruElems, key)
+		if a, ok := c.art[key]; ok {
+			delete(c.art, key)
+			c.size -= a.size
+			c.gone[key] = weak.Make(a)
 		}
-		a := c.art[key]
-		delete(c.art, key)
-		c.size -= a.size
-		c.gone[key] = weak.Make(a)
 	}
 }
 
@@ -135,6 +158,7 @@ func (c *artCache) letGo(keys map[string]bool) {
 	for key := range keys {
 		if a, ok := c.art[key]; ok {
 			delete(c.art, key)
+			c.removeLRU(key)
 			c.size -= a.size
 			c.gone[key] = weak.Make(a)
 		}
@@ -145,6 +169,7 @@ func (c *artCache) letGo(keys map[string]bool) {
 func (c *artCache) peek(url string) *artwork {
 	if a, ok := c.art[url]; ok {
 		a.used = c.now()
+		c.touchLRU(url)
 		return a
 	}
 	return c.gone[url].Value()
@@ -163,6 +188,7 @@ func (c *artCache) peekLive(url string) *artwork {
 			return nil
 		}
 		a.used = now
+		c.touchLRU(url)
 		return a
 	}
 	if a := c.gone[url].Value(); a != nil && !a.failed {
@@ -191,9 +217,11 @@ func (c *artCache) getArtwork(url string, backdrop bool) *artwork {
 	if a, ok := c.art[key]; ok {
 		if !a.failed || now.Before(a.retryAt) {
 			a.used = now
+			c.touchLRU(key)
 			return a
 		}
 		delete(c.art, key)
+		c.removeLRU(key)
 		c.size -= a.size
 	}
 	if a := c.gone[key].Value(); a != nil {

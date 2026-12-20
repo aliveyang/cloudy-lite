@@ -7,10 +7,11 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-const personalRefreshGap = 5 * time.Second
+const personalRefreshGap = 60 * time.Second
 
 var (
 	fetchPlaylist          = netease.PlaylistDetail
+	fetchPlaylistStream    = netease.PlaylistDetailStream
 	fetchLiked             = netease.LikedIDs
 	fetchPersonalPlaylists = netease.UserPlaylists
 )
@@ -28,25 +29,44 @@ type libraryReply struct {
 }
 
 // freshenPersonal checks changes made on another device without emptying
-// any page. Focus and re-entry share a short throttle.
+// any page. Focus and re-entry share a configurable throttle.
 func (a *app) freshenPersonal() {
 	a.freshenHome()
-	a.refreshLibrary(time.Now())
+	a.refreshLibraryWithin(time.Now(), a.settings.focusRefreshGap())
 	if a.route.page == pagePlaylist {
 		a.loadPlaylist(a.route.id, false)
 	}
 }
 
 func (a *app) pollPersonal(now time.Time) {
-	if now.Sub(a.librarySync.pollAt) < 30*time.Second {
+	if a.mem.trayHidden {
+		return
+	}
+	gap := a.settings.pollPersonalGap()
+	if gap <= 0 {
+		return
+	}
+	if now.Sub(a.librarySync.pollAt) < gap {
 		return
 	}
 	a.librarySync.pollAt = now
-	a.freshenPersonal()
+	a.freshenHome()
+	a.refreshLibraryWithin(now, gap)
+	if a.route.page == pagePlaylist {
+		a.loadPlaylist(a.route.id, false)
+	}
 }
 
 func (a *app) refreshLibrary(now time.Time) {
-	if a.profile == nil || a.win == nil || a.librarySync.busy || len(a.likeEdits) != 0 || a.likeBatches != 0 || now.Sub(a.librarySync.at) < personalRefreshGap {
+	a.refreshLibraryWithin(now, a.settings.focusRefreshGap())
+}
+
+func refreshDue(last, now time.Time, gap time.Duration) bool {
+	return gap <= 0 || now.Sub(last) >= gap
+}
+
+func (a *app) refreshLibraryWithin(now time.Time, gap time.Duration) {
+	if a.profile == nil || a.win == nil || a.librarySync.busy || len(a.likeEdits) != 0 || a.likeBatches != 0 || !refreshDue(a.librarySync.at, now, gap) {
 		return
 	}
 	a.librarySync.busy, a.librarySync.at = true, now

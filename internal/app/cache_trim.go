@@ -89,6 +89,11 @@ func (a *app) trimPageCachesTo(hard bool) {
 		return showing(pagePlaylist, id) || a.isLikedPlaylist(id) || a.loadingPl[id] || a.batch.on && a.batch.playlist == id
 	})
 	if len(a.playlists) != before {
+		for id := range a.playlistsFull {
+			if a.playlists[id] == nil {
+				delete(a.playlistsFull, id)
+			}
+		}
 		for id := range a.playlistAt {
 			if a.playlists[id] == nil {
 				delete(a.playlistAt, id)

@@ -248,11 +248,57 @@ type settings struct {
 	// "custom" once a band moved.
 	Effects       player.Effects `json:"effects"`
 	EffectsPreset string         `json:"effectsPreset,omitempty"`
+	// FocusRefreshSec is the minimum gap between focus-triggered personal
+	// library refreshes (0 for defaultFocusRefreshSec).
+	FocusRefreshSec int `json:"focusRefreshSec,omitempty"`
+	// PollPersonalMin is the background polling interval in minutes while
+	// the window is visible (0 for defaultPollPersonalMin, -1 to disable).
+	PollPersonalMin int `json:"pollPersonalMin,omitempty"`
+	// TrayWarmMin is how many minutes page and cover caches stay warm after
+	// hiding to the tray before L2 hard eviction (0 for defaultTrayWarmMin,
+	// -1 for immediate hard eviction).
+	TrayWarmMin int `json:"trayWarmMin,omitempty"`
 
 	path    string // where they were loaded from, and are saved to
 	pathErr error  // startup could not locate the profile, unlike deliberately unsaved defaults
 	// loaded is whether they came from a file: the app ran here before.
 	loaded bool
+}
+
+const (
+	defaultFocusRefreshSec = 60
+	defaultPollPersonalMin = 3
+	defaultTrayWarmMin     = 3
+)
+
+func (s *settings) focusRefreshGap() time.Duration {
+	sec := s.FocusRefreshSec
+	if sec <= 0 {
+		sec = defaultFocusRefreshSec
+	}
+	return time.Duration(sec) * time.Second
+}
+
+func (s *settings) pollPersonalGap() time.Duration {
+	if s.PollPersonalMin < 0 {
+		return 0
+	}
+	mins := s.PollPersonalMin
+	if mins == 0 {
+		mins = defaultPollPersonalMin
+	}
+	return time.Duration(mins) * time.Minute
+}
+
+func (s *settings) trayWarmDelay() time.Duration {
+	if s.TrayWarmMin < 0 {
+		return 0
+	}
+	mins := s.TrayWarmMin
+	if mins == 0 {
+		mins = defaultTrayWarmMin
+	}
+	return time.Duration(mins) * time.Minute
 }
 
 func defaultSettings() settings {
@@ -261,6 +307,7 @@ func defaultSettings() settings {
 		AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200,
 		LyricTrans: true, NpCalm: true, MoreWords: true, DeskTrans: true, DeskNext: true,
 		OtherAudioDuck: defaultOtherAudioDuck, OtherAudioDebounceMs: defaultOtherAudioDebounceMs, OtherAudioResumeMs: defaultOtherAudioResumeMs,
+		FocusRefreshSec: defaultFocusRefreshSec, PollPersonalMin: defaultPollPersonalMin, TrayWarmMin: defaultTrayWarmMin,
 	}
 }
 

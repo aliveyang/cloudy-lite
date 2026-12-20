@@ -1227,6 +1227,88 @@ func (a *app) settingsStoragePage(k *settingsKit) {
 			})
 		})
 	})
+	k.group("性能与同步（高级）", func() {
+		focusOpts := []struct {
+			label string
+			sec   int
+		}{
+			{"30 秒", 30},
+			{"60 秒（默认）", 60},
+			{"2 分钟", 120},
+			{"5 分钟", 300},
+		}
+		k.row("窗口切回刷新冷却", "从其他应用切回 Cloudy 时，距上次同步超过该间隔才重新拉取个人歌单与红心", func() {
+			labels := make([]string, len(focusOpts))
+			chosen := focusOpts[1].label
+			cur := int(s.focusRefreshGap() / time.Second)
+			for i, o := range focusOpts {
+				labels[i] = o.label
+				if o.sec == cur {
+					chosen = o.label
+				}
+			}
+			k.choose("focus-refresh-gap", "窗口切回刷新冷却", chosen, labels, func(i int) {
+				s.FocusRefreshSec = focusOpts[i].sec
+				a.changed()
+			})
+		})
+		pollOpts := []struct {
+			label string
+			min   int
+		}{
+			{"1 分钟", 1},
+			{"3 分钟（默认）", 3},
+			{"5 分钟", 5},
+			{"10 分钟", 10},
+			{"关闭定时同步", -1},
+		}
+		k.row("后台定时同步间隔", "窗口可见时静默同步多端收藏与歌单的频率；隐藏到托盘期间会自动暂停", func() {
+			labels := make([]string, len(pollOpts))
+			chosen := pollOpts[1].label
+			cur := s.PollPersonalMin
+			if cur == 0 {
+				cur = defaultPollPersonalMin
+			}
+			for i, o := range pollOpts {
+				labels[i] = o.label
+				if o.min == cur {
+					chosen = o.label
+				}
+			}
+			k.choose("poll-personal-gap", "后台定时同步间隔", chosen, labels, func(i int) {
+				s.PollPersonalMin = pollOpts[i].min
+				a.changed()
+			})
+		})
+		warmOpts := []struct {
+			label string
+			min   int
+		}{
+			{"立即释放（最省内存）", -1},
+			{"1 分钟", 1},
+			{"3 分钟（默认）", 3},
+			{"5 分钟", 5},
+			{"10 分钟", 10},
+		}
+		k.row("托盘隐藏缓存保留", "隐藏到托盘后保留页面与封面温缓存的时间，超时后再彻底释放内存；短时间切回可零重载瞬开", func() {
+			labels := make([]string, len(warmOpts))
+			chosen := warmOpts[2].label
+			cur := s.TrayWarmMin
+			if cur == 0 {
+				cur = defaultTrayWarmMin
+			}
+			for i, o := range warmOpts {
+				labels[i] = o.label
+				if o.min == cur {
+					chosen = o.label
+				}
+			}
+			k.choose("tray-warm-min", "托盘隐藏缓存保留", chosen, labels, func(i int) {
+				s.TrayWarmMin = warmOpts[i].min
+				a.changed()
+			})
+		})
+	})
 }
 
 // shortPath is a folder as a row's value says it: its last two names, the

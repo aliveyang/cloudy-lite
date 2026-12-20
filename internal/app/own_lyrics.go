@@ -72,10 +72,92 @@ func (a *app) useOwnLyrics() {
 	player.OwnLyrics = func(t netease.Track) []lyrics.Line { return readOwnLyrics(dir, t) }
 }
 
+// ownLyricsIndex caches the filenames present in own-lyrics/ so menu builds
+// never call os.Stat on the main thread.
+type ownLyricsIndex struct {
+	loaded  bool
+	loading bool
+	files   map[string]bool
+}
+
+func readOwnLyricsFiles(dir string) map[string]bool {
+	files := map[string]bool{}
+	if dir == "" {
+		return files
+	}
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() {
+				files[e.Name()] = true
+			}
+		}
+	}
+	return files
+}
+
+// loadOwnLyricsIndexNow reads the filenames on the calling thread. Explicit
+// actions use it so an in-flight preload cannot resurrect a removed file.
+func (a *app) loadOwnLyricsIndexNow() map[string]bool {
+	idx := &a.ownLyrics
+	if idx.loaded {
+		if idx.files == nil {
+			idx.files = map[string]bool{}
+		}
+		return idx.files
+	}
+	idx.files = readOwnLyricsFiles(a.ownLyricsDir())
+	idx.loaded = true
+	idx.loading = false
+	return idx.files
+}
+
+func (a *app) preloadOwnLyricsAsync() {
+	idx := &a.ownLyrics
+	if idx.loaded || idx.loading {
+		return
+	}
+	dir := a.ownLyricsDir()
+	if dir == "" {
+		a.loadOwnLyricsIndexNow()
+		return
+	}
+	idx.loading = true
+	go func() {
+		files := readOwnLyricsFiles(dir)
+		a.post(func() {
+			a.applyPreloadedOwnLyrics(files)
+		})
+	}()
+}
+
+// applyPreloadedOwnLyrics merges what the background read found, unless an
+// explicit action already loaded the index and changed it since.
+func (a *app) applyPreloadedOwnLyrics(files map[string]bool) {
+	a.ownLyrics.loading = false
+	if a.ownLyrics.loaded {
+		return
+	}
+	a.ownLyrics.loaded = true
+	if a.ownLyrics.files == nil {
+		a.ownLyrics.files = files
+		return
+	}
+	for k := range files {
+		a.ownLyrics.files[k] = true
+	}
+}
+
 // hasOwnLyrics reports whether lyrics of the listener's own are kept for t.
 func (a *app) hasOwnLyrics(t netease.Track) bool {
 	path := ownLyricsPath(a.ownLyricsDir(), t)
 	if path == "" {
+		return false
+	}
+	if a.ownLyrics.loaded {
+		return a.ownLyrics.files[filepath.Base(path)]
+	}
+	if a.win != nil {
+		a.preloadOwnLyricsAsync()
 		return false
 	}
 	_, err := os.Stat(path)
@@ -122,6 +204,9 @@ func (a *app) pickOwnLyrics(t netease.Track) {
 		a.post(func() {
 			a.toast = msg
 			if ok {
+				if p := ownLyricsPath(dir, t); p != "" {
+					a.loadOwnLyricsIndexNow()[filepath.Base(p)] = true
+				}
 				a.lyricsChanged(t)
 			}
 			a.redraw()
@@ -152,6 +237,7 @@ func keepOwnLyrics(dir string, t netease.Track, from string) (string, bool) {
 // dropOwnLyrics puts t's own lyrics away: it shows its own again.
 func (a *app) dropOwnLyrics(t netease.Track) {
 	if path := ownLyricsPath(a.ownLyricsDir(), t); path != "" {
+		delete(a.loadOwnLyricsIndexNow(), filepath.Base(path))
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			log.Printf("own lyrics: %v", err)
 		}
